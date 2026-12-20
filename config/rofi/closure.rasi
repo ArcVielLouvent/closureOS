@@ -1,21 +1,38 @@
-/* Closure OS — Rofi Launcher & Command Palette (>_) */
+/* Closure OS — Rofi 4-Category Launcher & Command Palette (>_) */
+/* Categories: Aplikasi | Desktop | Pengaturan | Program */
+
+configuration {
+    modi: "Aplikasi:drun,Desktop:/usr/lib/closure-os/ui/closure_launcher.py --mode desktop,Pengaturan:/usr/lib/closure-os/ui/closure_launcher.py --mode pengaturan,Program:run";
+    show-icons: true;
+    sidebar-mode: true;
+    display-drun: ">_ Aplikasi";
+    display-run: ">_ Program";
+    drun-display-format: "{name}";
+}
+
 * {
     bg:      #0b0b0b;
     bg-alt:  #141418;
     fg:      #ffffff;
     fg-dim:  #a0a0a0;
     accent:  #e60026;
+    accent2: #ff1a3c;
     background-color: @bg;
     text-color: @fg;
     font: "JetBrains Mono 11";
 }
 
 window {
-    width: 560px;
+    width: 620px;
     border: 2px;
     border-color: @accent;
     background-color: @bg;
     padding: 14px;
+}
+
+mainbox {
+    children: [ inputbar, mode-switcher, listview ];
+    spacing: 10px;
 }
 
 inputbar {
@@ -23,21 +40,38 @@ inputbar {
     border: 0 0 2px 0;
     border-color: @accent;
     padding: 6px 4px;
-    margin: 0 0 10px 0;
 }
 
 prompt {
-    text-color: @accent;
+    text-color: @accent2;
     padding: 0 10px 0 0;
 }
 
 entry {
-    placeholder: "Cari Aplikasi / Desktop / Pengaturan / Program...";
+    placeholder: ">_ Cari Aplikasi / Desktop / Pengaturan / Program...";
     placeholder-color: @fg-dim;
 }
 
+mode-switcher {
+    spacing: 6px;
+}
+
+button {
+    padding: 6px 10px;
+    background-color: @bg-alt;
+    text-color: @fg-dim;
+    border: 1px;
+    border-color: #24242c;
+}
+
+button selected {
+    background-color: @accent;
+    text-color: #ffffff;
+    border-color: @accent2;
+}
+
 listview {
-    lines: 8;
+    lines: 9;
     spacing: 4px;
 }
 

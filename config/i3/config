@@ -4,13 +4,13 @@
 set $mod Mod4
 font pango:JetBrains Mono 10
 
-# Window Borders & Gaps (i3-gaps native)
+# Window Borders & Gaps (i3-gaps native — aligned with Top Bar, Left Dock, & Top-Right HUD)
 default_border pixel 2
 default_floating_border pixel 2
 gaps inner 10
 gaps outer 12
 gaps left 78
-gaps top 72
+gaps top 86
 
 # Colors:                  border    bg       text     indicator child_border
 client.focused             #e60026   #0b0b0b  #ffffff  #ff1a3c   #e60026
@@ -40,7 +40,7 @@ bindsym $mod+Shift+4 move container to workspace $ws4
 
 # Core Shortcuts
 bindsym $mod+Return exec alacritty
-bindsym $mod+d exec rofi -show drun -theme /etc/closure-os/rofi/closure.rasi
+bindsym $mod+d exec python3 /usr/lib/closure-os/ui/closure_launcher.py --launch
 bindsym $mod+Shift+q kill
 bindsym $mod+f fullscreen toggle
 bindsym $mod+Shift+space floating toggle
@@ -66,15 +66,19 @@ bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioMicMute exec wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 
 # Floating Rules for Closure OS Native Widgets
+for_window [class="ClosureTopBar"] floating enable, sticky enable, border none
 for_window [class="ClosureDock"] floating enable, sticky enable, border none
 for_window [class="ClosureHud"] floating enable, sticky enable, border none
 for_window [class="ClosureCompanion"] floating enable, sticky enable, border none
 for_window [title="Closure OS — Stage 7 Authentication"] fullscreen enable, border none
 
-# Autostart Closure OS Visual & Audio Stack
+# Autostart Closure OS Visual, Notification, Focus Prioritizer, & Desktop Stack
 exec_always --no-startup-id feh --bg-fill /usr/share/closure-os/bg/desktop-default.png
 exec_always --no-startup-id picom --config /etc/closure-os/picom/picom.conf -b
+exec_always --no-startup-id dunst -config /etc/closure-os/dunst/dunstrc
+exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/ui/closure_topbar.py
 exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/ui/closure_dock.py
 exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/ui/closure_hud.py
 exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/ui/closure_companion.py
 exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/ui/closure_sysmon.py
+exec --no-startup-id /usr/bin/python3 /usr/lib/closure-os/cardinal/focus_prioritizer.py

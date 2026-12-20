@@ -1,0 +1,11 @@
+{
+  "HighEfficiencyModeEnabled": true,
+  "HighEfficiencyModeTimeBeforeDiscardInMinutes": 5,
+  "BatterySaverModeAvailability": 1,
+  "BackgroundModeEnabled": false,
+  "HardwareAccelerationModeEnabled": true,
+  "MetricsReportingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "SyncDisabled": false
+}

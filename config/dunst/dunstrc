@@ -1,0 +1,39 @@
+# Closure OS — Dunst Visual Notification Daemon Config (Pitch Black & Deep Crimson)
+# Receives concise visual alerts from Cardinal SAO & Control Hub without raw terminal dumps.
+
+[global]
+    monitor = 0
+    follow = none
+    width = 340
+    height = 140
+    origin = bottom-left
+    offset = 78x18
+    frame_width = 2
+    frame_color = "#e60026"
+    separator_color = "#e60026"
+    font = JetBrains Mono 9.5
+    markup = full
+    format = "<b>%s</b>\n%b"
+    corner_radius = 0
+    icon_position = left
+    max_icon_size = 36
+    default_icon = /usr/share/closure-os/icons/closure-logo-taskbar-48.png
+    history_length = 25
+
+[urgency_low]
+    background = "#0b0b0b"
+    foreground = "#d4d4d8"
+    frame_color = "#5a1220"
+    timeout = 5
+
+[urgency_normal]
+    background = "#0b0b0b"
+    foreground = "#ffffff"
+    frame_color = "#e60026"
+    timeout = 7
+
+[urgency_critical]
+    background = "#180408"
+    foreground = "#ffffff"
+    frame_color = "#ff1a3c"
+    timeout = 0

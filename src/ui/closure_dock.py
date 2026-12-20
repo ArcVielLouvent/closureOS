@@ -1,22 +1,35 @@
 #!/usr/bin/env python3
 """
 Closure OS — Left Vertical Crimson Dock (Taskbar)
-Visual match for desktop mockup 1001498652.jpg:
-  - Pitch Black surface (#0b0b0b) with sharp chamfered Deep Crimson border (#e60026)
-  - Official Closure t-shirt emblem logo at top (launches App Hub / Command Palette)
-  - Monochrome clean white quick-access buttons:
-      >_ Terminal | Browser | Files | Code/Hub | Settings | Companion | Power
+Matches desktop mockup 1001498652.jpg:
+  - Pitch Black surface (#0b0b0b) with sharp Deep Crimson border (#e60026)
+  - Official Closure t-shirt emblem logo at top (launches Control Hub)
+  - Quick-access buttons: >_ Terminal | Browser (Chrome/Firefox) | Files | VS Code | Control Hub/Settings | Companion | Power
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 LOGO_TASKBAR = Path("/usr/share/closure-os/icons/closure-logo-taskbar-48.png")
-STATE_OUT = Path("/run/user") / str(subprocess.os.getuid()) / "closure-dock.json" if hasattr(subprocess, "os") else Path("/tmp/closure-dock.json")
+
+
+def _resolve_browser_cmd() -> list[str]:
+    for b in ("chromium", "google-chrome", "firefox-esr", "firefox"):
+        if shutil.which(b):
+            return [b]
+    return ["firefox-esr"]
+
+
+def _resolve_code_cmd() -> list[str]:
+    for ed in ("code", "codium", "code-oss"):
+        if shutil.which(ed):
+            return [ed]
+    return ["alacritty", "-e", "bash", "-lc", "echo 'VS Code not installed yet. Install via Closure Control Hub -> Aplikasi & Paket.'; read -r"]
 
 
 def main() -> int:
@@ -40,7 +53,7 @@ def main() -> int:
         border: none;
         padding: 10px 6px;
         font-family: "JetBrains Mono", monospace;
-        font-size: 16px;
+        font-size: 14px;
         font-weight: bold;
     }
     button.dock-btn:hover {
@@ -58,12 +71,12 @@ def main() -> int:
     win.set_decorated(False)
     win.set_keep_above(True)
     win.stick()
-    win.set_default_size(64, 460)
+    win.set_default_size(64, 480)
 
     display = Gdk.Display.get_default()
     mon = display.get_primary_monitor() or display.get_monitor(0)
     sh = mon.get_geometry().height if mon else 720
-    win.move(0, max(20, (sh - 460) // 2))
+    win.move(0, max(44, (sh - 480) // 2))
 
     vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     vbox.set_margin_top(12)
@@ -72,10 +85,10 @@ def main() -> int:
     vbox.set_margin_end(6)
     win.add(vbox)
 
-    # Top Button: Official Closure T-Shirt Emblem Logo (Taskbar Start / Hub)
+    # Top Button: Official Closure T-Shirt Emblem Logo
     logo_btn = Gtk.Button()
     logo_btn.get_style_context().add_class("dock-btn")
-    logo_btn.set_tooltip_text("Closure OS Hub & Launcher")
+    logo_btn.set_tooltip_text("Closure OS Control Hub & Proton Manager")
     if LOGO_TASKBAR.exists():
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO_TASKBAR), 38, 38, True)
         logo_btn.set_image(Gtk.Image.new_from_pixbuf(pix))
@@ -86,12 +99,12 @@ def main() -> int:
 
     actions = [
         (">_", "Terminal (Alacritty)", ["alacritty"]),
-        ("WEB", "Browser", ["firefox-esr"]),
-        ("DIR", "File Manager", ["pcmanfm"]),
-        ("WIN", "Wine/Proton Runner Hub", ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"]),
-        ("SYS", "System Monitor", ["python3", "/usr/lib/closure-os/ui/closure_sysmon.py"]),
-        ("CHR", "Closure Companion", ["python3", "/usr/lib/closure-os/ui/closure_companion.py"]),
-        ("PWR", "Lock / Power", ["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--lock"]),
+        ("WEB", "Browser (Memory Saver Enabled)", _resolve_browser_cmd()),
+        ("DIR", "File Manager (PCManFM)", ["pcmanfm"]),
+        ("DEV", "VS Code / IDE", _resolve_code_cmd()),
+        ("SET", "Pengaturan Sistem & Control Hub", ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"]),
+        ("CHR", "Closure & Oktordus Companion", ["python3", "/usr/lib/closure-os/ui/closure_companion.py"]),
+        ("PWR", "Lock Screen / Power", ["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--lock"]),
     ]
 
     for sym, tip, cmd in actions:
