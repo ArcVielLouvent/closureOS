@@ -80,7 +80,7 @@ class QmpClient:
                 return msg
         return {}
 
-    def screendump(self, ppm_path: Path, png_path: Path) -> bool:
+    def screendump(self, ppm_path: Path, png_path: Path, quiet_if_closed: bool = False) -> bool:
         try:
             resp = self.execute("screendump", {"filename": str(ppm_path)})
             if "error" in resp:
@@ -96,6 +96,9 @@ class QmpClient:
                 Image.open(ppm_path).save(png_path, "PNG")
                 ppm_path.unlink(missing_ok=True)
                 return True
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            if not quiet_if_closed:
+                print(f"[QMP] screendump warning: {exc}", flush=True)
         except Exception as exc:
             print(f"[QMP] screendump warning: {exc}", flush=True)
         return False
@@ -188,7 +191,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run full Closure OS E2E suite inside QEMU")
     parser.add_argument("--iso", required=True, help="Path to built closure-os-*.iso")
     parser.add_argument("--artifacts-dir", required=True, help="Directory for E2E reports, logs, & screenshots")
-    parser.add_argument("--ram-mb", type=int, default=3072)
+    parser.add_argument("--ram-mb", type=int, default=4096)
     parser.add_argument("--cpus", type=int, default=2)
     parser.add_argument("--boot-timeout", type=int, default=420)
     args = parser.parse_args()
@@ -298,8 +301,9 @@ def main() -> int:
 
             print("[QEMU-E2E] Initiating clean Closure OS shutdown (sync; systemctl poweroff)...", flush=True)
             ser.sendall(b"\nsync; systemctl poweroff\n")
-            drain_serial(ser, 3.0, slog, line_buf)
-            qmp.screendump(shots_dir / "05_shutdown.ppm", shots_dir / "05_shutdown.png")
+            drain_serial(ser, 0.8, slog, line_buf)
+            if qemu_proc.poll() is None:
+                qmp.screendump(shots_dir / "05_shutdown.ppm", shots_dir / "05_shutdown.png", quiet_if_closed=True)
 
             # Continuously drain serial console while waiting for QEMU to power off cleanly
             shutdown_deadline = time.time() + 120.0

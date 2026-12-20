@@ -442,6 +442,7 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
 )
 
 # 10. Configure GRUB (UEFI + Loopback) & Syslinux (BIOS) Boot Entries for linux-zen
+# cow_spacesize=50% expands Live overlayfs beyond ArchISO's 256M default (supports Proton prefixes, stress tests & live updates)
 mkdir -p "${PROFILE_DIR}/grub" "${PROFILE_DIR}/syslinux"
 
 cat > "${PROFILE_DIR}/grub/grub.cfg" <<'EOF'
@@ -452,17 +453,17 @@ set color_highlight=white/red
 
 menuentry "Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install" {
     set gfxpayload=keep
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
     initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 
 menuentry "Closure OS 1.0 — Headless Server Mode (multi-user.target)" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
     initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 
 menuentry "Closure OS 1.0 — Safe Graphics & Verbose Diagnostics" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
     initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 EOF
@@ -472,7 +473,7 @@ set default=0
 set timeout=3
 
 menuentry "Closure OS 1.0 (PRTS-Crimson) — Loopback Live" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen img_dev=UUID=${archiso_img_dev_uuid} img_loop="${iso_path}" archisobasedir=%INSTALL_DIR% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen img_dev=UUID=${archiso_img_dev_uuid} img_loop="${iso_path}" archisobasedir=%INSTALL_DIR% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
     initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 EOF
@@ -491,19 +492,19 @@ LABEL closure_workstation
 MENU LABEL Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install
 LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
 INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
 
 LABEL closure_server
 MENU LABEL Closure OS 1.0 — Headless Server Mode (multi-user.target)
 LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
 INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
 
 LABEL closure_safe
 MENU LABEL Closure OS 1.0 — Safe Graphics & Verbose Diagnostics
 LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
 INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
 EOF
 
 # 11. Write Closure OS ArchISO profiledef.sh (modern archiso bootmodes)
