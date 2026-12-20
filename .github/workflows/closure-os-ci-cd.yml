@@ -480,43 +480,99 @@ jobs:
               --title "Closure OS ${REL_VER} (PRTS-Crimson // Arch Minimal)" \
               --notes-file release-notes.md
           fi
-  publish-release-tag:
-    name: "5. Tag & Sync release/v1.0"
+    # ===========================================================================
+  # STAGE 5: Automated GitHub Release with Bootable ISO (Only when all 4 pass)
+  # ===========================================================================
+  publish-github-release:
+    name: "5. Publish GitHub Release (ISO + Source)"
     needs:
       - unit-and-static-gate
       - build-arch-iso
       - qemu-e2e-validation
       - telemetry-and-release-gate
     if: >-
-      github.event_name == 'push' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' &&
       needs.unit-and-static-gate.result == 'success' &&
       needs.build-arch-iso.result == 'success' &&
       needs.qemu-e2e-validation.result == 'success' &&
       needs.telemetry-and-release-gate.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - name: Checkout main with full history
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Create annotated release tag & fast-forward release/v1.0
+      - name: Download verified ISO & telemetry from upstream jobs
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-iso
+          path: release-assets/
+
+      - name: Download aggregated telemetry report
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-telemetry-report
+          path: release-assets/
+
+      - name: Publish GitHub Release & sync release/v1.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           DATE_TAG="$(date -u +%Y%m%d)"
           TAG_NAME="v${CLOSURE_VERSION}-${DATE_TAG}-${SHORT_SHA}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ISO_FILE="$(ls -1 release-assets/closure-os-*.iso | head -n1)"
+          SHA_FILE="$(ls -1 release-assets/closure-os-*.iso.sha256 | head -n1)"
+          ISO_BYTES="$(stat -c%s "${ISO_FILE}")"
+          ISO_SIZE_H="$(du -h "${ISO_FILE}" | awk '{print $1}')"
+          ISO_SHA256="$(awk '{print $1}' "${SHA_FILE}")"
 
-          if ! git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
-            git tag -a "${TAG_NAME}" -m "Closure OS ${TAG_NAME} (all 4 CI/CD gates passed on ${SHORT_SHA})"
-            git push origin "refs/tags/${TAG_NAME}"
+          # GitHub Release membatasi 2 GiB (2,147,483,648 bytes) per file aset
+          UPLOAD_FILES=("${SHA_FILE}")
+          SPLIT_NOTE=""
+          if (( ISO_BYTES < 2100000000 )); then
+            UPLOAD_FILES+=("${ISO_FILE}")
+          else
+            split -b 1900M "${ISO_FILE}" "${ISO_FILE}.part-"
+            for part in "${ISO_FILE}".part-*; do
+              UPLOAD_FILES+=("${part}")
+            done
+            SPLIT_NOTE="> **Catatan:** Ukuran ISO melebihi batas 2 GiB GitHub Release sehingga otomatis dipecah. Gabungkan kembali dengan \`cat closure-os-*.iso.part-* > closure-os.iso\` (Linux/WSL) atau \`copy /b closure-os-*.iso.part-* closure-os.iso\` (Windows CMD)."
           fi
 
-          git fetch origin release/v1.0:refs/remotes/origin/release/v1.0 || true
+          if [[ -f release-assets/all_jobs_telemetry.md ]]; then
+            UPLOAD_FILES+=("release-assets/all_jobs_telemetry.md")
+          fi
+
+          cat > release-notes.md <<EOF
+          ## Closure OS ${TAG_NAME} (Arch Linux Minimal — Hybrid BIOS + UEFI Bootable)
+
+          - **Commit:** \`${GITHUB_SHA}\`
+          - **ISO File:** \`$(basename "${ISO_FILE}")\` (${ISO_SIZE_H})
+          - **SHA-256:** \`${ISO_SHA256}\`
+          - **CI Gate:** 10/10 QEMU E2E + Static Gate + Telemetry PASSED
+
+          ${SPLIT_NOTE}
+
+          ### Cara Boot Cepat (Tinggal Copy-Paste)
+          1. Pasang **Ventoy** sekali saja di flashdisk.
+          2. Unduh file \`.iso\` di bawah, lalu **copy-paste langsung** ke flashdisk Ventoy — siap boot BIOS/UEFI.
+          EOF
+
+          # Sync branch release/v1.0 ke commit yang lulus
           git push origin "HEAD:refs/heads/release/v1.0"
+
+          # Terbitkan GitHub Release (Source code .zip & .tar.gz otomatis disertakan GitHub)
+          gh release create "${TAG_NAME}" \
+            "${UPLOAD_FILES[@]}" \
+            --target "${GITHUB_SHA}" \
+            --title "Closure OS ${TAG_NAME}" \
+            --notes-file release-notes.md
+
+          echo "## Stage 5 — GitHub Release Published: \`${TAG_NAME}\`" >> "$GITHUB_STEP_SUMMARY"
