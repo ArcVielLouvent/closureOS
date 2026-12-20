@@ -311,13 +311,20 @@ chmod 755 "${AIROOTFS}/usr/local/bin/closure-mcp"
 cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
 chmod 755 "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
 
-# 6. Systemd Services, Firstboot Initializer, Timers, & cgroups v2 Slices
+# 6. Systemd Services, Firstboot Initializer, Timers, Fast Shutdown & cgroups v2 Slices
 mkdir -p "${AIROOTFS}/etc/systemd/system" \
+         "${AIROOTFS}/etc/systemd/system.conf.d" \
          "${AIROOTFS}/etc/systemd/system/multi-user.target.wants" \
          "${AIROOTFS}/etc/systemd/system/timers.target.wants" \
          "${AIROOTFS}/etc/systemd/system/sysinit.target.wants" \
          "${AIROOTFS}/etc/systemd/user/default.target.wants" \
          "${AIROOTFS}/etc/systemd/user/sockets.target.wants"
+
+# Prevent 90s systemd stop-job stalls on workstation & QEMU shutdown
+cat > "${AIROOTFS}/etc/systemd/system.conf.d/10-closure-fast-shutdown.conf" <<'EOF'
+[Manager]
+DefaultTimeoutStopSec=15s
+EOF
 
 cp "${REPO_ROOT}/config/systemd/closure-firstboot-init.service" "${AIROOTFS}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/cardinal-sao.service" "${AIROOTFS}/etc/systemd/system/"

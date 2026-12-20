@@ -7,10 +7,11 @@ Boots the actual built Closure OS ISO inside QEMU with virtual hardware:
 Lifecycle validated end-to-end:
   1. Power On & Syslinux/GRUB -> linux-zen Kernel -> Plymouth 6-stage boot (captures boot screenshot)
   2. Reaches systemd + firstboot-init + LightDM/i3 + Stage 7 Auth & Desktop UI (captures UI screenshots)
-  3. Performs deterministic serial shell handshake (`CLOSURE_SHELL_READY`) and runs
+  3. Performs echo-safe serial shell handshake (`CLOSURE_SHELL_READY`) and runs
      `/opt/closure-os/tests/guest_e2e_suite.py` INSIDE Closure OS over serial console
-  4. Captures stress-test screenshot & extracts full guest E2E JSON report
-  5. Issues clean shutdown (`systemctl poweroff`) and verifies VM powers off cleanly (exit 0)
+  4. Streams live `[CLOSURE-E2E]` progress, captures screenshots, & extracts full guest E2E JSON report
+  5. Issues clean shutdown (`sync; systemctl poweroff`), continuously drains serial log, and verifies
+     VM powers off cleanly (exit 0)
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import select
 import socket
 import subprocess
@@ -28,33 +30,54 @@ from typing import Optional
 
 
 class QmpClient:
+    """Line-buffered QMP client that safely ignores asynchronous QEMU events."""
+
     def __init__(self, sock_path: Path) -> None:
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(5.0)
+        self.sock.settimeout(8.0)
         self.sock.connect(str(sock_path))
-        self._recv_line()
+        self.rfile = self.sock.makefile("r", encoding="utf-8", errors="ignore")
+        self._read_message()  # greeting banner
         self.execute("qmp_capabilities")
 
-    def _recv_line(self) -> str:
-        buf = b""
-        while not buf.endswith(b"\n"):
-            chunk = self.sock.recv(4096)
-            if not chunk:
-                break
-            buf += chunk
-        return buf.decode("utf-8", errors="ignore")
+    def _read_message(self) -> dict:
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return {}
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                continue
 
     def execute(self, cmd: str, arguments: Optional[dict] = None) -> dict:
-        payload = {"execute": cmd}
+        payload: dict = {"execute": cmd}
         if arguments:
             payload["arguments"] = arguments
         self.sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-        return json.loads(self._recv_line() or "{}")
+        # Skip async QEMU events (e.g., RTC_CHANGE, SHUTDOWN) until we get command return/error
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            msg = self._read_message()
+            if not msg:
+                return {}
+            if "return" in msg or "error" in msg:
+                return msg
+        return {}
 
     def screendump(self, ppm_path: Path, png_path: Path) -> bool:
         try:
-            self.execute("screendump", {"filename": str(ppm_path)})
-            time.sleep(0.4)
+            resp = self.execute("screendump", {"filename": str(ppm_path)})
+            if "error" in resp:
+                print(f"[QMP] screendump error: {resp['error']}", flush=True)
+                return False
+            for _ in range(10):
+                if ppm_path.exists() and ppm_path.stat().st_size > 0:
+                    break
+                time.sleep(0.1)
             if ppm_path.exists():
                 from PIL import Image
 
@@ -67,28 +90,86 @@ class QmpClient:
 
     def close(self) -> None:
         try:
+            self.rfile.close()
+        except Exception:
+            pass
+        try:
             self.sock.close()
         except Exception:
             pass
 
 
-def wait_for_serial_marker(sock: socket.socket, markers: list[str], timeout_s: float, log_file) -> tuple[bool, str]:
-    deadline = time.time() + timeout_s
+def _stream_progress_lines(text: str, line_buf: list[str]) -> None:
+    """Echoes key guest E2E progress lines to CI stdout in real time."""
+    combined = line_buf[0] + text
+    lines = combined.splitlines(keepends=True)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        line_buf[0] = lines.pop()
+    else:
+        line_buf[0] = ""
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[CLOSURE-E2E]") or s.startswith("CLOSURE_E2E_DONE_RC="):
+            print(f"  {s}", flush=True)
+
+
+def drain_serial(sock: socket.socket, duration_s: float, log_file, line_buf: list[str]) -> str:
+    """Continuously drains ttyS0 for `duration_s` seconds so serial buffers never stall."""
+    deadline = time.time() + duration_s
     captured = ""
     while time.time() < deadline:
-        r, _, _ = select.select([sock], [], [], 1.0)
+        rem = max(0.05, min(0.5, deadline - time.time()))
+        r, _, _ = select.select([sock], [], [], rem)
         if r:
-            chunk = sock.recv(4096)
+            try:
+                chunk = sock.recv(8192)
+            except BlockingIOError:
+                continue
             if not chunk:
                 break
             text = chunk.decode("utf-8", errors="ignore")
             captured += text
             log_file.write(text)
             log_file.flush()
-            for m in markers:
-                if m in captured:
-                    return True, captured
-    return False, captured
+            _stream_progress_lines(text, line_buf)
+    return captured
+
+
+def wait_for_serial_regex(
+    sock: socket.socket,
+    pattern: re.Pattern[str],
+    timeout_s: float,
+    log_file,
+    line_buf: list[str],
+    mid_callback=None,
+    mid_delay_s: float = 0.0,
+) -> tuple[Optional[re.Match[str]], str]:
+    """Waits until regex matches captured serial output, continuously draining & logging."""
+    start = time.time()
+    deadline = start + timeout_s
+    captured = ""
+    mid_fired = False
+    while time.time() < deadline:
+        if mid_callback and not mid_fired and (time.time() - start) >= mid_delay_s:
+            mid_fired = True
+            mid_callback()
+        r, _, _ = select.select([sock], [], [], 0.5)
+        if r:
+            try:
+                chunk = sock.recv(8192)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", errors="ignore")
+            captured += text
+            log_file.write(text)
+            log_file.flush()
+            _stream_progress_lines(text, line_buf)
+            m = pattern.search(captured)
+            if m:
+                return m, captured
+    return None, captured
 
 
 def main() -> int:
@@ -132,13 +213,15 @@ def main() -> int:
     ]
     print(f"[QEMU-E2E] Launching Closure OS ISO ({'KVM' if has_kvm else 'TCG'}): {' '.join(qemu_cmd)}", flush=True)
 
-    qemu_proc = subprocess.Popen(qemu_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    qemu_host_log = (art_dir / "qemu-host.log").open("wb")
+    qemu_proc = subprocess.Popen(qemu_cmd, stdout=qemu_host_log, stderr=subprocess.STDOUT)
     serial_log_path = art_dir / "serial-console.log"
     qmp: Optional[QmpClient] = None
     ser: Optional[socket.socket] = None
+    line_buf = [""]
 
     try:
-        for _ in range(30):
+        for _ in range(40):
             if qmp_sock.exists() and serial_sock_path.exists():
                 break
             time.sleep(0.5)
@@ -149,70 +232,81 @@ def main() -> int:
         ser.setblocking(False)
 
         with serial_log_path.open("w", encoding="utf-8") as slog:
-            time.sleep(8)
+            drain_serial(ser, 8.0, slog, line_buf)
             qmp.screendump(shots_dir / "01_boot.ppm", shots_dir / "01_boot_plymouth.png")
 
             print("[QEMU-E2E] Waiting for Closure OS root shell prompt on ttyS0...", flush=True)
-            ok, _ = wait_for_serial_marker(
-                ser,
-                ["root@closure-os", "closure-os login:"],
-                timeout_s=args.boot_timeout,
-                log_file=slog,
-            )
-            if not ok:
+            boot_re = re.compile(r"(root@closure-os|closure-os login:)")
+            m_boot, _ = wait_for_serial_regex(ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf)
+            if not m_boot:
                 qmp.screendump(shots_dir / "timeout_state.ppm", shots_dir / "timeout_state.png")
                 raise RuntimeError("Closure OS did not reach root console prompt within boot timeout!")
 
-            # Deterministic shell handshake before starting E2E
-            time.sleep(2)
-            ser.sendall(b"\nexport TERM=xterm\necho CLOSURE_SHELL_READY\n")
-            ready, _ = wait_for_serial_marker(ser, ["CLOSURE_SHELL_READY"], timeout_s=30, log_file=slog)
-            if not ready:
+            # Echo-safe handshake: echoed command has quotes ("") so regex matches ONLY real shell output
+            drain_serial(ser, 2.0, slog, line_buf)
+            ser.sendall(b"\nexport TERM=xterm\necho CLOSURE_SHELL_\"\"READY\n")
+            ready_re = re.compile(r"(?m)^CLOSURE_SHELL_READY\r?$")
+            m_ready, _ = wait_for_serial_regex(ser, ready_re, timeout_s=30.0, log_file=slog, line_buf=line_buf)
+            if not m_ready:
                 raise RuntimeError("Serial root shell did not acknowledge CLOSURE_SHELL_READY handshake!")
 
             qmp.screendump(shots_dir / "02_desktop_ready.ppm", shots_dir / "02_desktop_ready.png")
 
-            ser.sendall(b"python3 /opt/closure-os/tests/guest_e2e_suite.py; echo E2E_EXIT_CODE=$?\n")
+            # Echo-safe E2E invocation: printf format %s cannot match digits (\d+) in echoed command line!
+            ser.sendall(b"python3 /opt/closure-os/tests/guest_e2e_suite.py; printf '\\nCLOSURE_E2E_DONE_RC=%s\\n' \"$?\"\n")
             print("[QEMU-E2E] Running full 10-phase in-guest E2E test suite inside Closure OS...", flush=True)
 
-            time.sleep(25)
-            qmp.screendump(shots_dir / "03_e2e_active.ppm", shots_dir / "03_e2e_active.png")
-
-            done, out_buf = wait_for_serial_marker(
+            done_re = re.compile(r"CLOSURE_E2E_DONE_RC=(\d+)")
+            m_done, out_buf = wait_for_serial_regex(
                 ser,
-                ["E2E_EXIT_CODE="],
-                timeout_s=600,
+                done_re,
+                timeout_s=600.0,
                 log_file=slog,
+                line_buf=line_buf,
+                mid_callback=lambda: qmp.screendump(shots_dir / "03_e2e_active.ppm", shots_dir / "03_e2e_active.png"),
+                mid_delay_s=25.0,
             )
             qmp.screendump(shots_dir / "04_post_stress.ppm", shots_dir / "04_post_stress.png")
-            if not done:
-                raise RuntimeError("In-guest E2E suite timed out before completion!")
+            if not m_done:
+                raise RuntimeError("In-guest E2E suite timed out before printing CLOSURE_E2E_DONE_RC!")
+
+            e2e_rc = int(m_done.group(1))
+            print(f"[QEMU-E2E] In-guest E2E suite finished with rc={e2e_rc}.", flush=True)
 
             begin_tag = "===CLOSURE_E2E_JSON_BEGIN==="
             end_tag = "===CLOSURE_E2E_JSON_END==="
             guest_report = {}
             if begin_tag in out_buf and end_tag in out_buf:
                 raw_json = out_buf.split(begin_tag, 1)[1].split(end_tag, 1)[0].strip()
+                # Strip any carriage returns inserted by serial PTY
+                raw_json = raw_json.replace("\r", "")
                 guest_report = json.loads(raw_json)
                 (art_dir / "guest_e2e_report.json").write_text(json.dumps(guest_report, indent=2), encoding="utf-8")
+            else:
+                print("[QEMU-E2E] WARNING: JSON markers not found in serial output!", flush=True)
 
-            print("[QEMU-E2E] Initiating clean Closure OS shutdown...", flush=True)
-            ser.sendall(b"systemctl poweroff\n")
-            time.sleep(3)
+            print("[QEMU-E2E] Initiating clean Closure OS shutdown (sync; systemctl poweroff)...", flush=True)
+            ser.sendall(b"\nsync; systemctl poweroff\n")
+            drain_serial(ser, 3.0, slog, line_buf)
             qmp.screendump(shots_dir / "05_shutdown.ppm", shots_dir / "05_shutdown.png")
 
-            try:
-                qemu_rc = qemu_proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
+            # Continuously drain serial console while waiting for QEMU to power off cleanly
+            shutdown_deadline = time.time() + 120.0
+            while qemu_proc.poll() is None and time.time() < shutdown_deadline:
+                drain_serial(ser, 1.0, slog, line_buf)
+
+            if qemu_proc.poll() is None:
                 qemu_proc.terminate()
                 raise RuntimeError("Closure OS failed to power off cleanly within 120s!")
 
+            qemu_rc = qemu_proc.returncode
             shutdown_ok = qemu_rc == 0
             summary = {
                 "iso": iso_path.name,
                 "kvm_accelerated": has_kvm,
                 "clean_shutdown_ok": shutdown_ok,
                 "qemu_exit_code": qemu_rc,
+                "guest_e2e_rc": e2e_rc,
                 "guest_suite_passed": bool(guest_report.get("passed", False)),
                 "screenshots": sorted(p.name for p in shots_dir.glob("*.png")),
             }
@@ -222,6 +316,14 @@ def main() -> int:
             if not summary["guest_suite_passed"] or not summary["clean_shutdown_ok"]:
                 return 1
             return 0
+    except Exception:
+        # Print tail of serial console log so CI immediately surfaces root cause
+        if serial_log_path.exists():
+            tail = serial_log_path.read_text(encoding="utf-8", errors="ignore").splitlines()[-60:]
+            print("\n--- SERIAL CONSOLE TAIL (last 60 lines) ---", flush=True)
+            print("\n".join(tail), flush=True)
+            print("--- END SERIAL CONSOLE TAIL ---\n", flush=True)
+        raise
     finally:
         if qmp:
             qmp.close()
@@ -229,6 +331,7 @@ def main() -> int:
             ser.close()
         if qemu_proc.poll() is None:
             qemu_proc.kill()
+        qemu_host_log.close()
 
 
 if __name__ == "__main__":
