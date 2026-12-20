@@ -14,8 +14,8 @@ Architecture:
           ├── active -> runtimes/<version>  (atomic symlink switched without touching OS packages)
           ├── previous -> runtimes/<prev>   (instant rollback pointer)
           └── state.json                    (channel, active version, last check timestamp)
-  - Updating Proton NEVER modifies Debian/OS packages, and updating the OS NEVER overwrites
-    the user's decoupled Proton runtime slot.
+  - Updating Proton NEVER modifies Arch/pacman OS packages, and updating the OS (`pacman -Syu`)
+    NEVER overwrites the user's decoupled Proton runtime slot.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile

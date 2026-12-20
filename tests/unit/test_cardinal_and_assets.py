@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Closure OS — Unit, Static Syntax & Architectural Contract Tests
+Closure OS — Unit, Static Syntax & Architectural Contract Tests (Arch Linux Minimal)
 Validates:
   1. Zero Python/Bash/JSON/XML syntax bugs across the ENTIRE repository
-  2. Official Closure Logo SVGs & generated PNGs + all 4 Asset Groups
-  3. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Debian package, Server Units, Desktop UI,
-     Linux Apps + unsaved-data whitelist, cgroup.freeze Gaming Mode, AND isolated Proton prefix repair)
-  4. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, AND decoupled independent
+  2. Arch Linux Minimal foundation (`os-release` ID_LIKE=arch, `pacman.conf` multilib, Arch `packages.list`,
+     LightDM `/etc/lightdm/Xsession`, Polkit-GNOME agent, Python 3.13+ native libpam auth import)
+  3. Official Closure Logo SVGs & generated PNGs + all 4 Asset Groups
+  4. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Arch `pacman -Qkk`, Server Units `sshd.service`,
+     Desktop UI, Linux Apps + unsaved-data whitelist, cgroup.freeze Gaming Mode, AND isolated Proton prefix repair)
+  5. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, AND decoupled independent
      atomic Proton updater with version slots & rollback separate from OS updates)
-  5. Zero-Terminal GUIs: 7-tab Control Hub, GTK3 SSD Installer disk filter, Polkit policy,
-     systemd-zram-generator, 4-Category Rofi, Dunst, 9-Profile Chrome Memory Saver, TLP, PipeWire, BlueZ
+  6. Zero-Terminal GUIs: 7-tab Control Hub (`pacman` catalog + Admin Terminal), GTK3 SSD Installer
+     (ArchISO `/run/archiso/bootmnt` filter + direct Polkit argv), 4-Category Rofi, Dunst, 9-Profile Chrome, TLP, PipeWire, BlueZ
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from auth import closure_greeter
 from cardinal.config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
@@ -45,12 +48,12 @@ from cardinal.containment_controller import ContainmentController
 from cardinal.integrity_checker import IntegrityChecker
 from cardinal.recovery_dispatcher import RecoveryDispatcher
 from cardinal.state_observer import StateObserver
-from compat import closure_app_hub, closure_proton_runner, proton_updater
+from compat import closure_app_hub, closure_proton_runner, closure_wine_runner, proton_updater
 from ui import closure_installer_gui
 
 
-class TestRepositoryStaticIntegrity(unittest.TestCase):
-    """Static bug gate: verifies every Python, Bash, JSON, and XML file parses cleanly."""
+class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
+    """Static bug gate & Arch Linux Minimal migration contract verification."""
 
     def test_all_python_files_compile_cleanly(self) -> None:
         py_files = [p for p in ROOT.rglob("*.py") if "generated_assets" not in str(p)]
@@ -75,25 +78,50 @@ class TestRepositoryStaticIntegrity(unittest.TestCase):
         for expected in (
             "org.closureos.mode.switch",
             "org.closureos.proton.update",
+            "org.closureos.packages.manage",
             "org.closureos.firewall.manage",
             "org.closureos.installer.run",
         ):
             self.assertIn(expected, actions)
 
-    def test_no_obsolete_slice_and_manifest_complete(self) -> None:
+    def test_arch_foundation_manifest_pacman_lightdm_and_python313_auth(self) -> None:
         self.assertFalse((ROOT / "config" / "systemd" / "closure-wine-proton.slice").exists())
+        self.assertTrue((ROOT / "config" / "systemd" / "closure-firstboot-init.service").exists())
+
+        os_rel = (ROOT / "os-release" / "closure-os.conf").read_text(encoding="utf-8")
+        self.assertIn("ID_LIKE=arch", os_rel)
+
+        pacman_conf = (ROOT / "build" / "pacman.conf").read_text(encoding="utf-8")
+        for sec in ("[core]", "[extra]", "[multilib]"):
+            self.assertIn(sec, pacman_conf)
+
+        lightdm = (ROOT / "config" / "lightdm" / "lightdm.conf").read_text(encoding="utf-8")
+        self.assertIn("session-wrapper=/etc/lightdm/Xsession", lightdm)
+
+        # Ensure Stage 7 greeter does not use removed Python 3.13 stdlib modules (spwd/crypt)
+        greeter_src = (ROOT / "src" / "auth" / "closure_greeter.py").read_text(encoding="utf-8")
+        self.assertNotIn("import spwd", greeter_src)
+        self.assertNotIn("import crypt", greeter_src)
+        self.assertTrue(callable(closure_greeter.verify_unix_credentials))
+        self.assertTrue(callable(closure_wine_runner.detect_runtime_capabilities))
+
         pkgs = {
             line.strip()
             for line in (ROOT / "build" / "packages.list").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         }
-        self.assertIn("systemd-zram-generator", pkgs)
-        self.assertNotIn("zram-tools", pkgs)
-        for required_gui_pkg in (
-            "polkitd",
-            "pkexec",
-            "lxpolkit",
-            "network-manager-gnome",
+        for obsolete_debian_pkg in ("zram-tools", "linux-image-amd64", "lxpolkit", "firefox-esr", "openssh-server"):
+            self.assertNotIn(obsolete_debian_pkg, pkgs, f"Debian package should not remain in Arch manifest: {obsolete_debian_pkg}")
+        for required_arch_pkg in (
+            "base",
+            "linux-zen",
+            "amd-ucode",
+            "mkinitcpio-archiso",
+            "arch-install-scripts",
+            "zram-generator",
+            "polkit",
+            "polkit-gnome",
+            "network-manager-applet",
             "blueman",
             "pavucontrol",
             "arandr",
@@ -101,9 +129,14 @@ class TestRepositoryStaticIntegrity(unittest.TestCase):
             "udisks2",
             "gvfs",
             "dunst",
-            "binfmt-support",
+            "openssh",
+            "nftables",
+            "fail2ban",
+            "wine",
+            "vulkan-radeon",
+            "lib32-vulkan-radeon",
         ):
-            self.assertIn(required_gui_pkg, pkgs, f"Missing required zero-terminal package: {required_gui_pkg}")
+            self.assertIn(required_arch_pkg, pkgs, f"Missing required Arch package: {required_arch_pkg}")
 
 
 class TestClosureAssetsAndBranding(unittest.TestCase):
@@ -162,7 +195,7 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
         obs = StateObserver(CardinalConfig())
         self.assertEqual(obs.classify_log_line("proton", "dxvk: err device lost").classification, "PROTON_APP")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("closure_topbar.py", "segfault in gtk").classification, "DESKTOP_UI")  # type: ignore[union-attr]
-        self.assertEqual(obs.classify_log_line("ssh.service", "failed with result 'core-dump'").classification, "SERVER_SERVICE")  # type: ignore[union-attr]
+        self.assertEqual(obs.classify_log_line("sshd.service", "failed with result 'core-dump'").classification, "SERVER_SERVICE")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("NetworkManager.service", "core dumped").classification, "CORE_OS")  # type: ignore[union-attr]
         ev_ed = obs.classify_log_line("code", "out of memory warning")
         assert ev_ed is not None
@@ -297,10 +330,13 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
 
 
 class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
-    def test_control_hub_7_tabs_and_validators(self) -> None:
+    def test_control_hub_7_tabs_and_arch_validators(self) -> None:
         self.assertEqual(len(closure_app_hub.TABS), 7)
         self.assertGreaterEqual(len(closure_app_hub.CURATED_APP_CATALOG), 8)
-        self.assertTrue(closure_app_hub.validate_package_name("docker.io"))
+        self.assertIn("sshd.service", closure_app_hub.MANAGED_SERVICES)
+        self.assertTrue(closure_app_hub.validate_package_name("docker"))
+        self.assertTrue(closure_app_hub.validate_package_name("wpa_supplicant"))
+        self.assertTrue(closure_app_hub.validate_package_name("lib32-vulkan-radeon"))
         self.assertFalse(closure_app_hub.validate_package_name("git; rm -rf /"))
         self.assertEqual(closure_app_hub.validate_firewall_port("443"), 443)
         self.assertIsNone(closure_app_hub.validate_firewall_port("7878"))  # MCP loopback protected
@@ -312,13 +348,13 @@ class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
             bad, _ = closure_app_hub.add_ssh_authorized_key("not-a-valid-key", Path(td))
             self.assertFalse(bad)
 
-    def test_graphical_installer_disk_filter_and_validation(self) -> None:
+    def test_graphical_installer_archiso_disk_filter_and_polkit_argv(self) -> None:
         fake_lsblk = {
             "blockdevices": [
                 {"name": "loop0", "type": "loop", "size": "1G"},
                 {"name": "zram0", "type": "disk", "size": "8G"},
                 {"name": "sr0", "type": "rom", "size": "2G"},
-                {"name": "sdb", "type": "disk", "size": "16G", "children": [{"name": "sdb1", "mountpoint": "/run/live/medium"}]},
+                {"name": "sdb", "type": "disk", "size": "16G", "children": [{"name": "sdb1", "mountpoint": "/run/archiso/bootmnt"}]},
                 {"name": "sda", "type": "disk", "size": "256G", "model": "SATA SSD", "tran": "sata", "children": []},
             ]
         }
@@ -327,12 +363,18 @@ class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
         self.assertEqual(closure_installer_gui.validate_install_params("/dev/sda", "closure-os", "closure", "pass123", "pass123"), [])
         self.assertTrue(closure_installer_gui.validate_install_params("sda", "bad host!", "ROOT", "12", "34"))
 
+        argv = closure_installer_gui.build_install_argv("/dev/sda", "closure-os", "closure", "desktop")
+        self.assertEqual(argv[0], "pkexec")
+        self.assertEqual(argv[1], "/usr/local/bin/install-closure-os")
+        self.assertIn("--yes", argv)
+        self.assertIn("--password-stdin", argv)
+
     def test_4_category_rofi_i3_polkit_dunst_chrome_and_hardware(self) -> None:
         rasi = (ROOT / "config" / "rofi" / "closure.rasi").read_text(encoding="utf-8")
         for cat in ("Aplikasi", "Desktop", "Pengaturan", "Program", ">_"):
             self.assertIn(cat, rasi)
         i3_cfg = (ROOT / "config" / "i3" / "config").read_text(encoding="utf-8")
-        for item in ("lxpolkit", "nm-applet", "dunst", "closure_topbar.py", "XF86MonBrightnessUp"):
+        for item in ("polkit-gnome-authentication-agent-1", "nm-applet", "dunst", "closure_topbar.py", "XF86MonBrightnessUp"):
             self.assertIn(item, i3_cfg)
         dunst = (ROOT / "config" / "dunst" / "dunstrc").read_text(encoding="utf-8")
         self.assertIn("#e60026", dunst)

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-Closure OS — In-Guest Full End-to-End Verification Suite
+Closure OS — In-Guest Full End-to-End Verification Suite (Arch Linux Minimal)
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
-  1. Boot sequence, 6-stage Plymouth assets, systemd-zram-generator, cgroups v2
-  2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, valid/invalid PAM auth)
+  1. Boot sequence, 6-stage Plymouth assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2
+  2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, native libpam valid/invalid auth)
   3. Desktop UI & Zero-Terminal GUIs (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst,
-     Polkit/lxpolkit, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/ARandR/Brightnessctl/NM-GUI)
+     Polkit-GNOME, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/ARandR/Brightnessctl/NM-GUI)
   4. Native Linux applications + 9-Profile Browser Memory Saver Policy + USB Auto-Mount (udisks2/gvfs)
   5. Integrated OS-Level Proton Subsystem (`binfmt_misc` native .exe, isolated prefix, decoupled `closure-proton-update`)
   6. Hardware subsystems: Wi-Fi, Camera, Speaker + Microphone (PipeWire global user services), Bluetooth, Power (TLP AC <-> BAT)
-  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Debian `dpkg` package audit + Isolated Proton prefix +
+  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Arch `pacman -Qkk` audit + Isolated Proton prefix +
      Desktop UI + cgroup.freeze Gaming Mode + Unsaved-Data Whitelist protection
   8. Full Stress Test (Cardinal + Desktop UI + Linux + Proton + stress-ng CPU/RAM/IO concurrently)
   9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/GamingMode/Heal tools
- 10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall +
+ 10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened `sshd.service`, nftables firewall +
      port 7878 protection via firewall helper, headless multi-user target -> round-trip back to `desktop`)
 """
 
@@ -104,9 +104,10 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert not Path("/etc/systemd/system/closure-wine-proton.slice").exists()
 
     os_rel = Path("/etc/os-release").read_text()
-    assert "Closure OS" in os_rel
+    assert "Closure OS" in os_rel and "ID_LIKE=arch" in os_rel
     assert Path("/sys/fs/cgroup/cgroup.controllers").exists(), "cgroups v2 not active"
-    return {"stages_verified": len(stages), "cgroup_v2": True, "kernel": os.uname().release}
+    assert bool(shutil.which("pacman")), "Arch pacman binary missing"
+    return {"stages_verified": len(stages), "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
 
 
 def test_02_stage7_authentication() -> Dict[str, Any]:
@@ -152,7 +153,6 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
     for c in chars:
         assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
 
-    # Verify 4-Category Rofi, 7-Tab Control Hub, GTK3 SSD Installer, Polkit Policy, & Desktop GUI binaries
     cats = json.loads(run_cmd(["python3", "/usr/lib/closure-os/ui/closure_launcher.py", "--list-categories"]).stdout)
     assert cats["categories"] == ["Aplikasi", "Desktop", "Pengaturan", "Program"]
 
@@ -166,10 +166,11 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
     assert Path("/usr/share/polkit-1/actions/org.closureos.policy").exists()
     assert Path("/usr/share/applications/closure-control-hub.desktop").exists()
     assert Path("/usr/share/applications/closure-installer.desktop").exists()
+    assert Path("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1").exists()
 
     gui_tools = {
         name: bool(shutil.which(name))
-        for name in ("pkexec", "lxpolkit", "nm-connection-editor", "blueman-manager", "pavucontrol", "arandr", "brightnessctl", "udisksctl")
+        for name in ("pkexec", "nm-connection-editor", "blueman-manager", "pavucontrol", "arandr", "brightnessctl", "udisksctl")
     }
     assert gui_tools["pkexec"] and gui_tools["pavucontrol"], f"Essential zero-terminal GUI tools missing: {gui_tools}"
 
@@ -204,8 +205,8 @@ def test_04_linux_apps_and_9_profile_browser_policy() -> Dict[str, Any]:
     pol = json.loads(pol_path.read_text(encoding="utf-8"))
     assert pol["HighEfficiencyModeEnabled"] is True
 
-    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "firefox-esr", "pcmanfm", "rofi", "dunst", "i3", "python3")}
-    assert bins["python3"] and bins["i3"], f"Core Linux user binaries missing: {bins}"
+    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "chromium", "firefox", "pcmanfm", "rofi", "dunst", "i3", "python3")}
+    assert bins["python3"] and bins["i3"] and (bins["chromium"] or bins["firefox"]), f"Core Linux user binaries missing: {bins}"
     return {"file_io_ok": True, "browser_memory_saver_policy": True, "available_apps": bins}
 
 
@@ -335,6 +336,7 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert canary.read_text(encoding="utf-8") == original
     assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
+    # Arch pacman package integrity audit (`pacman -Dk` + `pacman -Qkk`)
     heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
     assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True
 
@@ -363,7 +365,7 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
 
     return {
         "core_self_healing_verified": True,
-        "package_dpkg_self_healing_verified": True,
+        "package_pacman_self_healing_verified": True,
         "proton_prefix_self_healing_verified": True,
         "desktop_ui_self_healing_verified": True,
         "gaming_mode_cgroup_freeze_verified": True,
@@ -489,12 +491,11 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
     assert cc == "bbr" and swappiness == "10"
 
     assert run_cmd(["sshd", "-t"]).returncode == 0
-    assert run_cmd(["systemctl", "is-active", "ssh.service"]).stdout.strip() == "active"
+    assert run_cmd(["systemctl", "is-active", "sshd.service"]).stdout.strip() == "active"
 
     nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
     assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout
 
-    # Verify GUI firewall helper refuses exposing MCP port 7878
     fw_7878 = run_cmd(["/usr/libexec/closure-os/closure-firewall-helper", "allow", "tcp", "7878"])
     assert fw_7878.returncode != 0
 
@@ -536,7 +537,7 @@ def main() -> int:
     ]
 
     report: Dict[str, Any] = {
-        "os": "Closure OS 1.0 (PRTS-Crimson)",
+        "os": "Closure OS 1.0 (PRTS-Crimson // Arch Linux Minimal)",
         "started_at": time.time(),
         "passed": True,
         "results": {},

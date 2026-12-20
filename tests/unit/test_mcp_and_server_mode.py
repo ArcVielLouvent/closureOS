@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Closure OS — Unit & Contract Tests for MCP Tool-Calling Automation & Dual-Profile Server OS Mode
+Closure OS — Unit & Contract Tests for MCP Tool-Calling Automation & Dual-Profile Server OS Mode (Arch Linux Minimal)
 Validates:
   1. MCP JSON-RPC 2.0 protocol (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`)
-  2. Policy Guardrail enforcement & FALLBACK_POLICY parity with config/automation/policy.json
-  3. Full-spectrum self-healing (incl. `package` validation & `proton_prefix`), `cardinal.gaming_mode`, `proton.update_status`
-  4. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening, nftables default-deny,
-     safe `closure-firewall-helper` port 7878 rejection, Server TLP zero-NIC-sleep, and `closure-mode` dry-run
+  2. Policy Guardrail enforcement & FALLBACK_POLICY parity with config/automation/policy.json (v2.2.0)
+  3. Full-spectrum self-healing (incl. Arch `pacman` package validation & `proton_prefix`), `cardinal.gaming_mode`, `proton.update_status`
+  4. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening (`AllowGroups sshusers wheel`, `sshd.service`),
+     nftables default-deny, safe `closure-firewall-helper` port 7878 rejection, Server TLP zero-NIC-sleep, and `closure-mode` dry-run
 """
 
 from __future__ import annotations
@@ -43,6 +43,8 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         self.assertEqual(FALLBACK_POLICY["version"], disk_policy["version"])
         self.assertEqual(set(FALLBACK_POLICY["allowed_tools"]), set(disk_policy["allowed_tools"]))
         self.assertEqual(set(FALLBACK_POLICY["allowed_heal_fault_types"]), set(disk_policy["allowed_heal_fault_types"]))
+        self.assertEqual(set(FALLBACK_POLICY["allowed_service_units"]), set(disk_policy["allowed_service_units"]))
+        self.assertIn("sshd.service", disk_policy["allowed_service_units"])
 
     def test_mcp_initialize_and_tools_list(self) -> None:
         init = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
@@ -156,7 +158,7 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
                 "jsonrpc": "2.0",
                 "id": 71,
                 "method": "tools/call",
-                "params": {"name": "cardinal.heal", "arguments": {"fault_type": "package", "target": "verify", "dry_run": True}},
+                "params": {"name": "cardinal.heal", "arguments": {"fault_type": "package", "target": "wpa_supplicant", "dry_run": True}},
             }
         )
         assert pkg_heal is not None
@@ -214,12 +216,14 @@ class TestServerOSDualProfileConfigs(unittest.TestCase):
         for line in (
             "PermitRootLogin no",
             "PasswordAuthentication no",
+            "KbdInteractiveAuthentication no",
             "PubkeyAuthentication yes",
             "X11Forwarding no",
             "MaxAuthTries 3",
-            "AllowGroups sshusers sudo",
+            "AllowGroups sshusers wheel",
         ):
             self.assertIn(line, ssh)
+        self.assertNotIn("ChallengeResponseAuthentication", ssh)
 
     def test_nftables_default_deny_firewall(self) -> None:
         nft = (ROOT / "config" / "server" / "nftables-closure.conf").read_text(encoding="utf-8")
@@ -243,6 +247,12 @@ class TestServerOSDualProfileConfigs(unittest.TestCase):
         self.assertTrue(srv["ok"])
         self.assertEqual(srv["mode"], "server")
         self.assertEqual(srv["target"], "multi-user.target")
+        self.assertEqual(srv["sshd_unit"], "sshd.service")
+        start_step = next(s for s in srv["steps"] if s["step"] == "start_sshd")
+        self.assertEqual(start_step["argv"], ["systemctl", "start", "sshd.service"])
+        sysctl_step = next(s for s in srv["steps"] if s["step"] == "apply_sysctl")
+        self.assertIn("-e", sysctl_step["argv"])
+
         desk = closure_mode.switch_to_desktop(dry_run=True)
         self.assertTrue(desk["ok"])
         self.assertEqual(desk["mode"], "desktop")
