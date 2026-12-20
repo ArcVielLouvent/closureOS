@@ -40,7 +40,7 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
             /bin/bash -e -c '
                 pacman-key --init
                 pacman-key --populate archlinux
-                pacman -Sy --noconfirm --needed archiso python python-pillow librsvg squashfs-tools
+                pacman -Sy --noconfirm --needed archiso grub syslinux python python-pillow librsvg squashfs-tools
                 exec /workspace/build/build-iso.sh
             '
     fi
@@ -59,6 +59,7 @@ python3 -m compileall -q "${REPO_ROOT}/src" "${REPO_ROOT}/scripts" "${REPO_ROOT}
 bash -n \
     "${REPO_ROOT}/build/build-iso.sh" \
     "${REPO_ROOT}/build/install-closure-os.sh" \
+    "${REPO_ROOT}/src/system/firstboot_init.sh" \
     "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" \
     "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" \
     "${REPO_ROOT}/src/compat/install_ge_proton.sh" \
@@ -75,9 +76,41 @@ AIROOTFS="${PROFILE_DIR}/airootfs"
 rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}" "${OUT_DIR}"
 
-# Copy official archiso releng skeleton as clean base
+# Copy official archiso releng skeleton as clean base and strip conflicting releng defaults
 cp -r /usr/share/archiso/configs/releng "${PROFILE_DIR}"
-rm -f "${PROFILE_DIR}/airootfs/etc/motd"
+rm -rf \
+    "${AIROOTFS}/etc/motd" \
+    "${AIROOTFS}/etc/passwd" \
+    "${AIROOTFS}/etc/shadow" \
+    "${AIROOTFS}/etc/group" \
+    "${AIROOTFS}/etc/gshadow" \
+    "${AIROOTFS}/etc/mkinitcpio.d/linux.preset" \
+    "${AIROOTFS}/etc/ssh/sshd_config.d/10-archiso.conf" \
+    "${AIROOTFS}/etc/systemd/system/getty@tty1.service.d" \
+    "${AIROOTFS}/etc/systemd/system/cloud-init.target.wants" \
+    "${AIROOTFS}/etc/systemd/system/systemd-networkd-wait-online.service.d" \
+    "${AIROOTFS}/root/.automated_script.sh" \
+    "${AIROOTFS}/root/.zlogin"
+
+# Remove conflicting releng service symlinks (NetworkManager + wpa_supplicant replaces iwd/networkd; sshd managed by closure-mode)
+for unit in \
+    iwd.service \
+    systemd-networkd.service \
+    systemd-networkd-wait-online.service \
+    systemd-resolved.service \
+    sshd.service \
+    reflector.service \
+    pacman-init.service \
+    livecd-talk.service \
+    choose-mirror.service \
+    cloud-init-local.service \
+    cloud-init.service \
+    cloud-config.service \
+    cloud-final.service; do
+    rm -f "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/${unit}" \
+          "${AIROOTFS}/etc/systemd/system/network-online.target.wants/${unit}" \
+          "${AIROOTFS}/etc/systemd/system/sockets.target.wants/${unit}"
+done
 
 # Replace pacman.conf and packages.x86_64 with Closure OS Minimal Arch manifest
 cp "${REPO_ROOT}/build/pacman.conf" "${PROFILE_DIR}/pacman.conf"
@@ -114,9 +147,9 @@ done
 mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps"
 cp "${REPO_ROOT}/assets/logo/closure-logo.svg" "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
 
-# 3. Plymouth 6-Stage Boot Theme & mkinitcpio Hooks
+# 3. Plymouth 6-Stage Boot Theme & mkinitcpio Hooks (linux-zen)
 PLY_DEST="${AIROOTFS}/usr/share/plymouth/themes/closure-boot"
-mkdir -p "${PLY_DEST}" "${AIROOTFS}/etc/plymouth" "${AIROOTFS}/etc/mkinitcpio.conf.d"
+mkdir -p "${PLY_DEST}" "${AIROOTFS}/etc/plymouth" "${AIROOTFS}/etc/mkinitcpio.conf.d" "${AIROOTFS}/etc/mkinitcpio.d"
 cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.plymouth" "${PLY_DEST}/"
 cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.script" "${PLY_DEST}/"
 cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"*.png "${PLY_DEST}/"
@@ -129,14 +162,21 @@ ShowDelay=0
 DeviceTimeout=8
 EOF
 
-# Live ArchISO mkinitcpio hook override (includes plymouth + microcode + archiso)
+# Live ArchISO mkinitcpio hook override & linux-zen preset
 cat > "${AIROOTFS}/etc/mkinitcpio.conf.d/archiso.conf" <<'EOF'
 HOOKS=(base udev plymouth microcode modconf kms memdisk archiso archiso_loop_mnt block filesystems keyboard)
 COMPRESSION="zstd"
 COMPRESSION_OPTIONS=(-c -T0 --auto-threads=logical --long -6)
 EOF
 
-# Installed SSD persistent mkinitcpio.conf template (used by install-closure-os)
+cat > "${AIROOTFS}/etc/mkinitcpio.d/linux-zen.preset" <<'EOF'
+PRESETS=('archiso')
+ALL_kver='/boot/vmlinuz-linux-zen'
+archiso_config='/etc/mkinitcpio.conf.d/archiso.conf'
+archiso_image="/boot/initramfs-linux-zen.img"
+EOF
+
+# Installed SSD persistent mkinitcpio.conf & linux-zen preset templates (used by install-closure-os)
 mkdir -p "${AIROOTFS}/etc/closure-os"
 cat > "${AIROOTFS}/etc/closure-os/mkinitcpio-installed.conf" <<'EOF'
 MODULES=()
@@ -144,6 +184,14 @@ BINARIES=()
 FILES=()
 HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
 COMPRESSION="zstd"
+EOF
+
+cat > "${AIROOTFS}/etc/closure-os/linux-zen-installed.preset" <<'EOF'
+ALL_kver="/boot/vmlinuz-linux-zen"
+PRESETS=('default' 'fallback')
+default_image="/boot/initramfs-linux-zen.img"
+fallback_image="/boot/initramfs-linux-zen-fallback.img"
+fallback_options="-S autodetect"
 EOF
 
 # 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Integrated Proton Subsystem)
@@ -164,6 +212,9 @@ mkdir -p "${AIROOTFS}/usr/libexec/closure-os" \
          "${AIROOTFS}/usr/share/polkit-1/actions" \
          "${AIROOTFS}/etc/polkit-1/rules.d" \
          "${AIROOTFS}/usr/share/applications"
+
+cp "${REPO_ROOT}/src/system/firstboot_init.sh" "${AIROOTFS}/usr/libexec/closure-os/firstboot-init.sh"
+chmod 755 "${AIROOTFS}/usr/libexec/closure-os/firstboot-init.sh"
 
 cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${AIROOTFS}/usr/libexec/closure-os/heal_core.sh"
 chmod 755 "${AIROOTFS}/usr/libexec/closure-os/heal_core.sh"
@@ -200,6 +251,18 @@ cat > "${AIROOTFS}/var/lib/closure-os/proton/state.json" <<'EOF'
   "last_updated_at": null
 }
 EOF
+
+# Optional offline bundle of latest GE-Proton into the decoupled slot when CLOSURE_BUNDLE_GE_PROTON=1
+if [[ "${CLOSURE_BUNDLE_GE_PROTON}" == "1" ]]; then
+    log "Bundling latest GE-Proton into decoupled slot ${AIROOTFS}/var/lib/closure-os/proton/runtimes/..."
+    CLOSURE_PROTON_STATE_ROOT="${AIROOTFS}/var/lib/closure-os/proton" \
+    CLOSURE_PROTON_BUILTIN_DIR="${AIROOTFS}/usr/lib/closure-os/proton/builtin" \
+    python3 "${REPO_ROOT}/src/compat/proton_updater.py" update || log "WARN: GE-Proton bundle skipped (builtin slot active)"
+    if [[ -L "${AIROOTFS}/var/lib/closure-os/proton/active" ]]; then
+        ACTIVE_TARGET="$(readlink "${AIROOTFS}/var/lib/closure-os/proton/active")"
+        ln -sfn "${ACTIVE_TARGET#${AIROOTFS}}" "${AIROOTFS}/var/lib/closure-os/proton/active"
+    fi
+fi
 
 # CLI Wrappers & Guest E2E Suite
 mkdir -p "${AIROOTFS}/usr/local/bin" "${AIROOTFS}/opt/closure-os/tests"
@@ -366,7 +429,7 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
         | sed 's|  |  /|' > "${AIROOTFS}/etc/closure-os/core-integrity.sha256"
 )
 
-# 10. Configure GRUB (UEFI) & Syslinux (BIOS) Boot Entries for linux-zen
+# 10. Configure GRUB (UEFI + Loopback) & Syslinux (BIOS) Boot Entries for linux-zen
 cat > "${PROFILE_DIR}/grub/grub.cfg" <<'EOF'
 set default=0
 set timeout=3
@@ -390,11 +453,26 @@ menuentry "Closure OS 1.0 — Safe Graphics & Verbose Diagnostics" {
 }
 EOF
 
-cat > "${PROFILE_DIR}/syslinux/archiso_sys-linux.cfg" <<'EOF'
+cat > "${PROFILE_DIR}/grub/loopback.cfg" <<'EOF'
+set default=0
+set timeout=3
+
+menuentry "Closure OS 1.0 (PRTS-Crimson) — Loopback Live" {
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen img_dev=UUID=${archiso_img_dev_uuid} img_loop="${iso_path}" archisobasedir=%INSTALL_DIR% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
+}
+EOF
+
+cat > "${PROFILE_DIR}/syslinux/archiso_sys.cfg" <<'EOF'
+INCLUDE archiso_head.cfg
 DEFAULT closure_workstation
 TIMEOUT 30
 PROMPT 0
+INCLUDE archiso_sys-linux.cfg
+INCLUDE archiso_tail.cfg
+EOF
 
+cat > "${PROFILE_DIR}/syslinux/archiso_sys-linux.cfg" <<'EOF'
 LABEL closure_workstation
 MENU LABEL Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install
 LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
@@ -432,6 +510,7 @@ airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '6' '-b' '1M')
 bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
 file_permissions=(
   ["/etc/sudoers.d/closure"]="0:0:440"
+  ["/usr/libexec/closure-os/firstboot-init.sh"]="0:0:755"
   ["/usr/libexec/closure-os/heal_core.sh"]="0:0:755"
   ["/usr/libexec/closure-os/proton-binfmt-exec"]="0:0:755"
   ["/usr/libexec/closure-os/closure-firewall-helper"]="0:0:755"

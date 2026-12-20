@@ -37,6 +37,7 @@ plymouth
 lightdm
 lightdm-gtk-greeter
 xorg-server
+xorg-xauth
 xorg-xinit
 xorg-xrandr
 xorg-xset

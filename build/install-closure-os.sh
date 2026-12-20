@@ -138,15 +138,19 @@ for kfile in vmlinuz-linux-zen amd-ucode.img; do
     fi
 done
 
-# Switch from ArchISO live mkinitcpio hooks to persistent SSD mkinitcpio hooks
+# Switch from ArchISO live mkinitcpio hooks & preset to persistent SSD mkinitcpio config
 rm -f "${MNT}/etc/mkinitcpio.conf.d/archiso.conf"
 if [[ -f "${MNT}/etc/closure-os/mkinitcpio-installed.conf" ]]; then
     cp "${MNT}/etc/closure-os/mkinitcpio-installed.conf" "${MNT}/etc/mkinitcpio.conf"
 fi
+if [[ -f "${MNT}/etc/closure-os/linux-zen-installed.preset" ]]; then
+    cp "${MNT}/etc/closure-os/linux-zen-installed.preset" "${MNT}/etc/mkinitcpio.d/linux-zen.preset"
+fi
 
-# Remove live E2E serial autologin drop-in on bare-metal installed system
+# Remove live E2E serial autologin drop-in & mark initialized so firstboot won't recreate live user
 rm -f "${MNT}/etc/systemd/system/serial-getty@ttyS0.service.d/e2e-autologin.conf"
-rm -f "${MNT}/var/lib/closure-os/.initialized"
+mkdir -p "${MNT}/var/lib/closure-os"
+touch "${MNT}/var/lib/closure-os/.initialized"
 
 echo "[3/6] Creating 6GB SSD backup swapfile (priority 10, secondary to zram priority 100)..."
 fallocate -l 6G "${MNT}/swapfile"
@@ -174,7 +178,7 @@ cat > "${MNT}/etc/hosts" <<EOF
 127.0.1.1   ${HOSTNAME_VAL}.localdomain ${HOSTNAME_VAL}
 EOF
 
-echo "[5/6] Configuring Arch chroot (locale, user, mkinitcpio, GRUB UEFI+BIOS, Plymouth)..."
+echo "[5/6] Configuring Arch chroot (locale, user + autologin/wheel, SSH, mkinitcpio, GRUB UEFI+BIOS)..."
 for d in dev dev/pts proc sys run; do
     mkdir -p "${MNT}/${d}"
     mount --bind "/${d}" "${MNT}/${d}"
@@ -183,11 +187,21 @@ done
 chroot "${MNT}" /bin/bash -e <<CHROOT_EOF
 locale-gen || true
 groupadd -f sshusers
+groupadd -f autologin
 if ! id -u "${USERNAME_VAL}" >/dev/null 2>&1; then
-    useradd -m -s /bin/bash -G wheel,audio,video,storage,optical,rfkill,sshusers "${USERNAME_VAL}"
+    useradd -m -s /bin/bash -G wheel,autologin,audio,video,storage,optical,rfkill,sshusers "${USERNAME_VAL}"
+else
+    usermod -aG wheel,autologin,audio,video,storage,optical,rfkill,sshusers "${USERNAME_VAL}"
 fi
 printf '%s:%s\n' "${USERNAME_VAL}" "${PASSWORD_VAL}" | chpasswd
 printf 'root:%s\n' "${PASSWORD_VAL}" | chpasswd
+
+# Ensure sshd_config loads Closure OS hardening drop-in & generate host keys
+if [[ -f /etc/ssh/sshd_config ]] && ! grep -Eq '^Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+    sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
+fi
+ssh-keygen -A >/dev/null 2>&1 || true
+
 mkdir -p "/home/${USERNAME_VAL}/.config/i3" "/home/${USERNAME_VAL}/.config/alacritty" "/home/${USERNAME_VAL}/.local/share/closure/proton-prefixes/default/pfx"
 cp /etc/closure-os/i3/config "/home/${USERNAME_VAL}/.config/i3/config"
 cp /etc/closure-os/alacritty/alacritty.toml "/home/${USERNAME_VAL}/.config/alacritty/alacritty.toml"
@@ -195,9 +209,12 @@ chown -R "${USERNAME_VAL}:${USERNAME_VAL}" "/home/${USERNAME_VAL}"
 sed -i "s/^autologin-user=.*/autologin-user=${USERNAME_VAL}/" /etc/lightdm/lightdm.conf || true
 
 if [[ "${INITIAL_PROFILE}" == "server" ]]; then
-    /usr/local/bin/closure-mode server --dry-run >/dev/null 2>&1 || true
+    cp /etc/closure-os/profiles/99-closure-server-sysctl.conf /etc/sysctl.d/99-closure-sysctl.conf || true
+    cp /etc/closure-os/profiles/tlp-server.conf /etc/tlp.conf || true
+    echo '{"mode": "server", "target": "multi-user.target"}' > /etc/closure-os/active-mode.json
     systemctl set-default multi-user.target || true
     systemctl enable sshd.service nftables.service || true
+    systemctl disable lightdm.service bluetooth.service || true
 fi
 
 mkinitcpio -P
