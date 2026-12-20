@@ -1,0 +1,39 @@
+name: Closure OS — Weekly Decoupled Proton Upstream Check
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Every Monday at 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-decoupled-proton-upstream:
+    name: "Check Latest GE-Proton Release (Decoupled from OS)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Query upstream GE-Proton release via closure-proton-update
+        run: |
+          python3 src/compat/proton_updater.py check | tee proton_check.json
+          python3 - <<'PY' >> "${GITHUB_STEP_SUMMARY}"
+          import json, pathlib
+          data = json.loads(pathlib.Path("proton_check.json").read_text(encoding="utf-8"))
+          print("## Closure OS — Decoupled Proton Upstream Check\n")
+          print(f"- **OK:** `{data.get('ok')}`")
+          print(f"- **Latest Upstream GE-Proton:** `{data.get('latest_version', 'unknown')}`")
+          print(f"- **Decoupled from OS Updates:** `{data.get('decoupled_from_os_updates', True)}`")
+          if data.get("download_url"):
+              print(f"- **Release Tarball:** {data['download_url']}")
+          PY
+
+      - name: Validate proton_updater atomic install & rollback unit contract
+        run: |
+          python3 -m unittest \
+            tests.unit.test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_integrated_proton_binfmt_and_decoupled_atomic_updater_rollback \
+            -v
