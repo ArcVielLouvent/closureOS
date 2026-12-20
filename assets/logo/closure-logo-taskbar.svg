@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Closure OS Taskbar Emblem</title>
+  <desc>High-contrast Closure emblem with Deep Crimson ring for Pitch Black taskbar and dock</desc>
+  <!-- Pitch Black Disk with Deep Crimson Border -->
+  <circle cx="256" cy="256" r="236" fill="#0B0B0B" stroke="#E60026" stroke-width="20"/>
+  <!-- White Horned Silhouette (Head + Ears + Body + Curled Left Tail + Right Bat Wing) -->
+  <path fill="#FFFFFF" d="
+    M 232 480
+    C 228 448, 224 416, 224 398
+    C 202 414, 174 422, 152 408
+    C 138 399, 134 384, 142 374
+    C 148 367, 158 370, 160 379
+    C 162 387, 174 393, 188 389
+    C 204 384, 214 374, 218 362
+    C 166 346, 134 294, 134 226
+    C 134 176, 146 122, 168 88
+    C 172 82, 179 83, 181 90
+    C 187 110, 200 128, 216 135
+    C 234 128, 256 120, 272 108
+    C 286 98, 297 80, 305 64
+    C 309 56, 318 58, 321 67
+    C 332 100, 344 138, 356 176
+    C 372 228, 366 292, 332 332
+    C 319 348, 306 359, 294 367
+    C 295 376, 298 386, 302 396
+    C 316 382, 336 368, 360 364
+    C 386 360, 412 374, 424 398
+    C 427 405, 422 412, 415 410
+    C 402 406, 390 411, 384 422
+    C 381 427, 374 428, 370 422
+    C 363 413, 350 413, 342 424
+    C 338 429, 331 429, 328 423
+    C 322 414, 310 416, 304 426
+    C 308 446, 308 466, 305 480
+    A 226 226 0 0 1 232 480
+    Z
+  "/>
+</svg>
