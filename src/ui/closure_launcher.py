@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Closure OS — 4-Category Command Palette Helper (>_) for Rofi
+Closure OS — 4-Category Command Palette Helper (>_) for Rofi (Arch Linux Minimal)
 Categories:
   1. Aplikasi   (Rofi drun)
-  2. Desktop    (Workspaces 0-4, Companion, Lock Screen, Reload i3, Wallpaper)
-  3. Pengaturan (Control Hub, Productivity/Gaming/Battery/Server Modes, Proton Update, Cardinal Self-Heal)
+  2. Desktop    (Workspaces 0-4, Companion, Lock Screen, Reload i3, Admin Terminal)
+  3. Pengaturan (7-Tab Control Hub, Wi-Fi/BT/Audio, Task/Service, SSD Installer GUI, Modes, Proton Update)
   4. Program    (Rofi run + direct Proton .exe commands)
 """
 
@@ -22,6 +22,7 @@ DESKTOP_ENTRIES: Dict[str, List[str]] = {
     "Workspace 2 — Coding (VS Code / Terminal)": ["i3-msg", "workspace", "2"],
     "Workspace 3 — Proton / Gaming": ["i3-msg", "workspace", "3"],
     "Workspace 4 — Monitoring / Server": ["i3-msg", "workspace", "4"],
+    "Buka Admin Terminal (Alacritty — Akses Penuh)": ["alacritty"],
     "Buka Closure & Oktordus Companion": ["python3", "/usr/lib/closure-os/ui/closure_companion.py"],
     "Buka System Monitor": ["python3", "/usr/lib/closure-os/ui/closure_sysmon.py"],
     "Kunci Layar (Stage 7 Authentication)": ["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--lock"],
@@ -29,13 +30,17 @@ DESKTOP_ENTRIES: Dict[str, List[str]] = {
 }
 
 PENGATURAN_ENTRIES: Dict[str, List[str]] = {
-    "Buka Control Hub Utama (Minim Terminal)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"],
-    "Mode Kerja: Productivity (TLP AC)": ["pkexec", "tlp", "ac"],
-    "Mode Kerja: Battery Saver (TLP BAT)": ["pkexec", "tlp", "bat"],
+    "Buka Control Hub Utama (7-Tab Arch GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"],
+    "Pengaturan Wi-Fi, Bluetooth & Audio": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "connectivity"],
+    "Task Manager & Systemd Service Manager": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "tasks"],
+    "Aplikasi & Paket Arch (pacman GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "packages"],
+    "Install Closure OS ke SSD (Graphical Installer)": ["closure-installer-gui"],
+    "Mode Kerja: Productivity (TLP AC)": ["pkexec", "/usr/bin/tlp", "ac"],
+    "Mode Kerja: Battery Saver (TLP BAT)": ["pkexec", "/usr/bin/tlp", "bat"],
     "Mode Kerja: Gaming Mode (Freeze Background)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--gaming-mode", "on"],
-    "Beralih ke Headless Server OS Mode": ["pkexec", "closure-mode", "server"],
-    "Kembali ke Workstation Desktop Mode": ["pkexec", "closure-mode", "desktop"],
-    "Periksa & Perbarui Proton (Independen dari OS)": ["pkexec", "closure-proton-update", "update"],
+    "Beralih ke Headless Server OS Mode": ["pkexec", "/usr/local/bin/closure-mode", "server"],
+    "Kembali ke Workstation Desktop Mode": ["pkexec", "/usr/local/bin/closure-mode", "desktop"],
+    "Periksa & Perbarui Proton (Independen dari OS)": ["pkexec", "/usr/local/bin/closure-proton-update", "update"],
     "Luncurkan Profil Browser (9-Profile Memory Saver)": ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"],
 }
 

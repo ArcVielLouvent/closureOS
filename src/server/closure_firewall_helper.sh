@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Closure OS — Safe nftables Firewall Port Helper for Control Hub GUI
+# Closure OS — Safe Idempotent nftables Firewall Port Helper for Control Hub GUI
 # Usage:
 #   closure-firewall-helper list
 #   closure-firewall-helper allow <tcp|udp> <port>
@@ -27,6 +27,16 @@ validate_proto_port() {
     fi
 }
 
+persist_rules() {
+    if nft list table inet closure_filter >/dev/null 2>&1; then
+        {
+            echo "#!/usr/sbin/nft -f"
+            echo "flush ruleset"
+            nft list table inet closure_filter
+        } > /etc/nftables.conf.tmp && mv /etc/nftables.conf.tmp /etc/nftables.conf
+    fi
+}
+
 case "${ACTION}" in
     list)
         if nft list table inet closure_filter >/dev/null 2>&1; then
@@ -41,8 +51,13 @@ case "${ACTION}" in
         if ! nft list table inet closure_filter >/dev/null 2>&1; then
             nft -f /etc/closure-os/server/nftables-closure.conf
         fi
+        if nft -a list chain ${TABLE} ${CHAIN} | grep -q "closure-gui-${PROTO}-${PORT}"; then
+            echo "[Closure Firewall] Rule for ${PROTO}/${PORT} is already active in ${TABLE}."
+            exit 0
+        fi
         nft add rule ${TABLE} ${CHAIN} "${PROTO}" dport "${PORT}" accept comment "\"closure-gui-${PROTO}-${PORT}\""
-        echo "[Closure Firewall] Allowed ${PROTO}/${PORT} in ${TABLE}."
+        persist_rules
+        echo "[Closure Firewall] Allowed ${PROTO}/${PORT} in ${TABLE} and persisted to /etc/nftables.conf."
         ;;
     deny)
         validate_proto_port
@@ -58,7 +73,8 @@ case "${ACTION}" in
         for h in ${HANDLES}; do
             nft delete rule ${TABLE} ${CHAIN} handle "${h}"
         done
-        echo "[Closure Firewall] Removed GUI rule(s) for ${PROTO}/${PORT}."
+        persist_rules
+        echo "[Closure Firewall] Removed GUI rule(s) for ${PROTO}/${PORT} and persisted to /etc/nftables.conf."
         ;;
     *)
         echo "Usage: $0 {list|allow <tcp|udp> <port>|deny <tcp|udp> <port>}" >&2

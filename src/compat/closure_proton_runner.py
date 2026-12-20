@@ -11,6 +11,7 @@ Features:
       4. Steam / GE-Proton / UMU-Launcher installations
       5. Built-in WoW64 compatibility shim (wine/wine64) so .exe always executes even offline
   - Per-prefix JSON configuration (`prefix.json`) for toggling DXVK, VKD3D-Proton, & NTSYNC.
+  - Sets `WINEDLLOVERRIDES="mscoree,mshtml="` by default to avoid headless Wine-Mono/Gecko popup stalls.
   - Integrated with Cardinal SAO full-spectrum self-healing on prefix crash.
 """
 
@@ -52,17 +53,14 @@ def discover_proton_runtime() -> Tuple[str, Optional[str], str]:
     if env_proton and Path(env_proton).is_file():
         return "proton", env_proton, "env_override"
 
-    # 1. Decoupled independently-updated active slot
     active_bin = DECOUPLED_ACTIVE / "proton"
     if active_bin.is_file():
         return "proton", str(active_bin), f"decoupled_slot:{DECOUPLED_ACTIVE.resolve().name}"
 
-    # 2. Integrated built-in OS Proton slot
     builtin_bin = BUILTIN_RUNTIME / "proton"
     if builtin_bin.is_file():
         return "proton", str(builtin_bin), "os_builtin_proton"
 
-    # 3. Legacy/Steam compatibilitytools.d slots
     candidates = [
         *sorted(glob.glob("/var/lib/closure-os/proton/runtimes/GE-Proton*/proton"), reverse=True),
         *sorted(glob.glob("/opt/closure-os/proton/GE-Proton*/proton"), reverse=True),
@@ -94,7 +92,7 @@ def detect_runtime_capabilities() -> Dict[str, object]:
             str(BUILTIN_RUNTIME),
             "/usr/share/dxvk",
             "/usr/lib/dxvk",
-            "/usr/lib/x86_64-linux-gnu/wine/dxvk",
+            "/usr/lib/wine",
         )
     )
     vkd3d_available = any(
@@ -184,6 +182,7 @@ def build_proton_env(prefix_name: str) -> Tuple[Path, Dict[str, str]]:
     env["WINEPREFIX"] = str(pfx_dir)
     env["WINEARCH"] = "win64"
     env["WINEDEBUG"] = "-all"
+    env.setdefault("WINEDLLOVERRIDES", "mscoree,mshtml=")
 
     if cfg.get("ntsync", True) and Path("/dev/ntsync").exists():
         env["PROTON_USE_NTSYNC"] = "1"

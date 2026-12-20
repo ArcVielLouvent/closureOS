@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cardinal SAO — Full-Spectrum Autonomous Self-Healing Helper for Closure OS (Arch Linux Minimal)
-# Supports recovery across ALL layers + safe desktop visual notifications via dunst:
+# Supports recovery across ALL layers + safe desktop visual notifications via dunst for ANY active desktop user:
 #   - unit          : Restart failed Core OS or Server OS systemd services
 #   - file          : Restore tampered/missing core files from golden backups
 #   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
@@ -14,14 +14,48 @@ FAULT_TYPE="${1:-cache}"
 TARGET="${2:-core}"
 BACKUP_ROOT="/var/backups/closure-os-core"
 
+detect_desktop_user() {
+    local u=""
+    u="$(ps -eo user:32,comm --no-headers 2>/dev/null | awk '$2 == "i3" { print $1; exit }')"
+    if [[ -n "${u}" && "${u}" != "root" ]] && id -u "${u}" >/dev/null 2>&1; then
+        echo "${u}"
+        return 0
+    fi
+    if id -u closure >/dev/null 2>&1; then
+        echo "closure"
+        return 0
+    fi
+    u="$(awk -F: '$3 >= 1000 && $3 < 65534 { print $1; exit }' /etc/passwd 2>/dev/null || true)"
+    [[ -n "${u}" ]] && echo "${u}"
+}
+
+detect_xauth() {
+    local user="$1"
+    local home_dir
+    home_dir="$(getent passwd "${user}" 2>/dev/null | cut -d: -f6 || echo "/home/${user}")"
+    if [[ -f "${home_dir}/.Xauthority" ]]; then
+        echo "${home_dir}/.Xauthority"
+        return 0
+    fi
+    local i3_pid
+    i3_pid="$(pgrep -u "${user}" -x i3 2>/dev/null | head -n1 || true)"
+    if [[ -n "${i3_pid}" && -r "/proc/${i3_pid}/environ" ]]; then
+        tr '\0' '\n' < "/proc/${i3_pid}/environ" 2>/dev/null | awk -F= '$1 == "XAUTHORITY" { print $2; exit }' || true
+    fi
+}
+
 notify_desktop() {
     local title="$1"
     local body="$2"
-    if [[ -S /tmp/.X11-unix/X0 ]] && command -v notify-send >/dev/null 2>&1 && id -u closure >/dev/null 2>&1; then
-        local uid
-        uid="$(id -u closure)"
-        runuser -u closure -- env \
+    local duser
+    duser="$(detect_desktop_user || true)"
+    if [[ -n "${duser}" && -S /tmp/.X11-unix/X0 ]] && command -v notify-send >/dev/null 2>&1; then
+        local uid xauth
+        uid="$(id -u "${duser}")"
+        xauth="$(detect_xauth "${duser}" || true)"
+        runuser -u "${duser}" -- env \
             DISPLAY=:0 \
+            ${xauth:+XAUTHORITY="${xauth}"} \
             "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
             notify-send -a "Cardinal SAO" \
             -i /usr/share/closure-os/icons/closure-logo-taskbar-48.png \
@@ -55,7 +89,6 @@ case "${FAULT_TYPE}" in
 
     package)
         echo "[CARDINAL-HEAL] Running Arch Linux pacman integrity check & repair for: ${TARGET}"
-        # Safely remove stale pacman lock file ONLY if no active pacman process is running
         if [[ -f /var/lib/pacman/db.lck ]] && ! pgrep -x pacman >/dev/null 2>&1; then
             echo "[CARDINAL-HEAL] Removing stale /var/lib/pacman/db.lck (no active pacman process)."
             rm -f /var/lib/pacman/db.lck
@@ -89,26 +122,31 @@ case "${FAULT_TYPE}" in
 
     ui)
         echo "[CARDINAL-HEAL] Recovering Closure Desktop UI component: ${TARGET}"
+        DUSER="$(detect_desktop_user || true)"
+        XAUTH="$([[ -n "${DUSER}" ]] && detect_xauth "${DUSER}" || true)"
         case "${TARGET}" in
             closure_topbar.py|closure_dock.py|closure_hud.py|closure_companion.py|closure_sysmon.py)
                 pkill -f "/usr/lib/closure-os/ui/${TARGET}" 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
-                    runuser -u closure -- env DISPLAY=:0 nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" >/dev/null 2>&1 &
+                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
+                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
+                        nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" >/dev/null 2>&1 &
                 fi
                 notify_desktop "Cardinal SAO // UI Recovered" "Komponen UI ${TARGET} dijalankan kembali."
                 echo "[CARDINAL-HEAL] Desktop UI widget ${TARGET} recovered."
                 ;;
             picom)
                 pkill -x picom 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
-                    runuser -u closure -- env DISPLAY=:0 picom --config /etc/closure-os/picom/picom.conf -b || true
+                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
+                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
+                        picom --config /etc/closure-os/picom/picom.conf -b || true
                 fi
                 echo "[CARDINAL-HEAL] Compositor picom recovered."
                 ;;
             dunst)
                 pkill -x dunst 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
-                    runuser -u closure -- env DISPLAY=:0 nohup dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &
+                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
+                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
+                        nohup dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &
                 fi
                 echo "[CARDINAL-HEAL] Notification daemon dunst recovered."
                 ;;

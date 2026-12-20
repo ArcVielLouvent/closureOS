@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict
 
 from .config import CardinalConfig
@@ -33,7 +36,19 @@ class ContainmentController:
     def is_cgroup_v2_active(self) -> bool:
         return (self.cfg.cgroup_root / "cgroup.controllers").exists()
 
+    def _ensure_slice_present(self, slice_name: str) -> None:
+        """Materializes a configured systemd slice on live cgroups v2 if not yet instantiated."""
+        if self.cfg.cgroup_root != Path("/sys/fs/cgroup"):
+            return
+        slice_dir = self.cfg.cgroup_root / slice_name
+        if not slice_dir.exists() and shutil.which("systemctl"):
+            try:
+                subprocess.run(["systemctl", "start", slice_name], capture_output=True, timeout=3)
+            except Exception:
+                pass
+
     def _write_cgroup(self, slice_name: str, attr: str, value: str) -> bool:
+        self._ensure_slice_present(slice_name)
         target = self.cfg.cgroup_root / slice_name / attr
         if not target.exists():
             return False
