@@ -38,10 +38,13 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
             -v "${REPO_ROOT}:/workspace" \
             archlinux:latest \
             /bin/bash -e -c '
+                # Remove container NoExtract rules so grub installs en@quot locale required by grub-mkstandalone
+                sed -i "/^NoExtract/d" /etc/pacman.conf
                 pacman-key --init
                 pacman-key --populate archlinux
-                pacman -Sy --noconfirm --needed archiso grub syslinux python python-pillow librsvg squashfs-tools
-                exec /workspace/build/build-iso.sh
+                pacman -Sy --noconfirm --needed archlinux-keyring
+                pacman -Syu --noconfirm --needed archiso grub syslinux python python-pillow librsvg squashfs-tools
+                exec /bin/bash /workspace/build/build-iso.sh
             '
     fi
     echo "Error: mkarchiso not found. Install 'archiso' on Arch Linux or install Docker on non-Arch hosts." >&2
@@ -113,7 +116,9 @@ for unit in \
 done
 
 # Replace pacman.conf and packages.x86_64 with Closure OS Minimal Arch manifest
+# Disable CheckSpace in build-time profile pacman.conf only (Docker overlay2 safe)
 cp "${REPO_ROOT}/build/pacman.conf" "${PROFILE_DIR}/pacman.conf"
+sed -i '/^CheckSpace/d' "${PROFILE_DIR}/pacman.conf"
 grep -vE '^\s*(#|$)' "${REPO_ROOT}/build/packages.list" > "${PROFILE_DIR}/packages.x86_64"
 
 log "Populating ArchISO airootfs with Closure OS branding, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server Mode..."
@@ -430,6 +435,8 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
 )
 
 # 10. Configure GRUB (UEFI + Loopback) & Syslinux (BIOS) Boot Entries for linux-zen
+mkdir -p "${PROFILE_DIR}/grub" "${PROFILE_DIR}/syslinux"
+
 cat > "${PROFILE_DIR}/grub/grub.cfg" <<'EOF'
 set default=0
 set timeout=3
@@ -492,7 +499,7 @@ INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
 EOF
 
-# 11. Write Closure OS ArchISO profiledef.sh
+# 11. Write Closure OS ArchISO profiledef.sh (modern archiso bootmodes)
 cat > "${PROFILE_DIR}/profiledef.sh" <<EOF
 #!/usr/bin/env bash
 iso_name="closure-os"
@@ -502,7 +509,7 @@ iso_application="Closure OS ${CLOSURE_VERSION} (PRTS-Crimson) — Arch Linux Min
 iso_version="${CLOSURE_VERSION}"
 install_dir="arch"
 buildmodes=('iso')
-bootmodes=('bios.syslinux.mbr' 'bios.syslinux.eltorito' 'uefi-ia32.grub.esp' 'uefi-x64.grub.esp' 'uefi-ia32.grub.eltorito' 'uefi-x64.grub.eltorito')
+bootmodes=('bios.syslinux' 'uefi.grub')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
@@ -514,6 +521,7 @@ file_permissions=(
   ["/usr/libexec/closure-os/heal_core.sh"]="0:0:755"
   ["/usr/libexec/closure-os/proton-binfmt-exec"]="0:0:755"
   ["/usr/libexec/closure-os/closure-firewall-helper"]="0:0:755"
+  ["/usr/lib/closure-os/ui/closure_launcher.py"]="0:0:755"
   ["/usr/local/bin/install-closure-os"]="0:0:755"
   ["/usr/local/bin/closure-installer-gui"]="0:0:755"
   ["/usr/local/bin/closure-proton"]="0:0:755"
