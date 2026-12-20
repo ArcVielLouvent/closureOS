@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Closure OS</vendor>
+  <vendor_url>https://github.com/ArcVielLouvent/closureOS</vendor_url>
+  <icon_name>closure-os</icon_name>
+
+  <action id="org.closureos.mode.switch">
+    <description>Switch Closure OS Desktop/Server operating mode</description>
+    <message>Authentication is required to switch Closure OS operating mode.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/closure-mode</annotate>
+  </action>
+
+  <action id="org.closureos.proton.update">
+    <description>Update or rollback Closure OS integrated Proton runtime</description>
+    <message>Authentication is required to update the decoupled Proton runtime.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/closure-proton-update</annotate>
+  </action>
+
+  <action id="org.closureos.firewall.manage">
+    <description>Manage Closure OS nftables firewall ports</description>
+    <message>Authentication is required to update Closure OS firewall rules.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/closure-os/closure-firewall-helper</annotate>
+  </action>
+
+  <action id="org.closureos.installer.run">
+    <description>Install Closure OS to local disk</description>
+    <message>Authentication is required to install Closure OS onto a disk.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/install-closure-os</annotate>
+  </action>
+</policyconfig>

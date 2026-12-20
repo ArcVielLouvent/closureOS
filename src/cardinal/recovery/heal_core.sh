@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Cardinal SAO — Full-Spectrum Autonomous Self-Healing Helper for Closure OS
-# Supports recovery across ALL layers + concise visual desktop notifications via dunst:
+# Supports recovery across ALL layers + safe desktop visual notifications via dunst:
 #   - unit          : Restart failed Core OS or Server OS systemd services
 #   - file          : Restore tampered/missing core files from golden backups
-#   - package       : Verify Debian packages (`dpkg --configure -a` / `dpkg --verify`) & repair broken packages
+#   - package       : Verify Debian packages (`dpkg --configure -a` / `dpkg --audit`) & reinstall broken packages
 #   - cache         : Purge safe temporary OS, journal, & stale app caches
 #   - ui            : Restart crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
 #   - app           : Clean up hung/crashed Linux apps (respects unsaved-data whitelist)
@@ -17,8 +17,15 @@ BACKUP_ROOT="/var/backups/closure-os-core"
 notify_desktop() {
     local title="$1"
     local body="$2"
-    if [[ -S /tmp/.X11-unix/X0 ]] && command -v notify-send >/dev/null 2>&1; then
-        su - closure -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u closure)/bus notify-send -a 'Cardinal SAO' -i /usr/share/closure-os/icons/closure-logo-taskbar-48.png \"${title}\" \"${body}\"" >/dev/null 2>&1 || true
+    if [[ -S /tmp/.X11-unix/X0 ]] && command -v notify-send >/dev/null 2>&1 && id -u closure >/dev/null 2>&1; then
+        local uid
+        uid="$(id -u closure)"
+        runuser -u closure -- env \
+            DISPLAY=:0 \
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+            notify-send -a "Cardinal SAO" \
+            -i /usr/share/closure-os/icons/closure-logo-taskbar-48.png \
+            "${title}" "${body}" >/dev/null 2>&1 || true
     fi
 }
 
@@ -54,7 +61,6 @@ case "${FAULT_TYPE}" in
             notify_desktop "Cardinal SAO // Package Audit" "Verifikasi paket OS (dpkg) selesai."
             echo "[CARDINAL-HEAL] Package database audit & configuration check complete."
         else
-            # Validate safe Debian package name format
             if ! echo "${TARGET}" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$'; then
                 echo "[CARDINAL-HEAL] Invalid Debian package name: ${TARGET}" >&2
                 exit 45
@@ -81,23 +87,23 @@ case "${FAULT_TYPE}" in
         case "${TARGET}" in
             closure_topbar.py|closure_dock.py|closure_hud.py|closure_companion.py|closure_sysmon.py)
                 pkill -f "/usr/lib/closure-os/ui/${TARGET}" 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]]; then
-                    su - closure -c "DISPLAY=:0 nohup /usr/bin/python3 /usr/lib/closure-os/ui/${TARGET} >/dev/null 2>&1 &" || true
+                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
+                    runuser -u closure -- env DISPLAY=:0 nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" >/dev/null 2>&1 &
                 fi
                 notify_desktop "Cardinal SAO // UI Recovered" "Komponen UI ${TARGET} dijalankan kembali."
                 echo "[CARDINAL-HEAL] Desktop UI widget ${TARGET} recovered."
                 ;;
             picom)
                 pkill -x picom 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]]; then
-                    su - closure -c "DISPLAY=:0 picom --config /etc/closure-os/picom/picom.conf -b" || true
+                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
+                    runuser -u closure -- env DISPLAY=:0 picom --config /etc/closure-os/picom/picom.conf -b || true
                 fi
                 echo "[CARDINAL-HEAL] Compositor picom recovered."
                 ;;
             dunst)
                 pkill -x dunst 2>/dev/null || true
-                if [[ -S /tmp/.X11-unix/X0 ]]; then
-                    su - closure -c "DISPLAY=:0 nohup dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &" || true
+                if [[ -S /tmp/.X11-unix/X0 ]] && id -u closure >/dev/null 2>&1; then
+                    runuser -u closure -- env DISPLAY=:0 nohup dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &
                 fi
                 echo "[CARDINAL-HEAL] Notification daemon dunst recovered."
                 ;;

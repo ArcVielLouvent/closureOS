@@ -14,9 +14,10 @@ DEFAULT_POLICY_PATH = Path(os.environ.get("CLOSURE_AGENT_POLICY", "/etc/closure-
 
 # Blocks shell separators, subshells, redirections, and newline injection
 SHELL_META_RE = re.compile(r"[;&|`$<>\n\r]")
+DEBIAN_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 
 FALLBACK_POLICY: Dict[str, Any] = {
-    "version": "2.0.0",
+    "version": "2.1.0",
     "mode": "enforce",
     "audit_log": "/var/log/closure-agentd-audit.jsonl",
     "bind_loopback_only": True,
@@ -28,16 +29,18 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "cardinal.verify_integrity",
         "cardinal.heal",
         "cardinal.heal_core",
+        "cardinal.gaming_mode",
         "service.control",
         "mode.get",
         "mode.switch",
         "exec.safe_command",
         "ui.automate",
         "proton.probe",
+        "proton.update_status",
         "wine.probe",
         "server.network_status",
     ],
-    "allowed_heal_fault_types": ["unit", "file", "cache", "ui", "app", "proton_prefix"],
+    "allowed_heal_fault_types": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"],
     "allowed_commands": [
         "uname",
         "uptime",
@@ -146,6 +149,8 @@ class PolicyGuardrail:
                 return PolicyDecision(False, "DENY_INVALID_FAULT_TYPE", f"Heal fault_type '{ft}' is not allowed.")
             if SHELL_META_RE.search(target):
                 return PolicyDecision(False, "DENY_SHELL_INJECTION", f"Rejected shell metacharacter in target '{target}'.")
+            if ft == "package" and target not in ("verify", "all") and not DEBIAN_PKG_RE.match(target):
+                return PolicyDecision(False, "DENY_INVALID_PACKAGE_NAME", f"Invalid Debian package name '{target}'.")
             if ft == "app":
                 base_app = Path(target.strip()).name.lower()
                 if base_app in self.policy.get("unsaved_data_protected_apps", []):
@@ -154,6 +159,10 @@ class PolicyGuardrail:
                         "DENY_UNSAVED_DATA_PROTECTED",
                         f"Application '{base_app}' is protected by unsaved-data whitelist.",
                     )
+
+        if tool_name == "cardinal.gaming_mode":
+            if not isinstance(arguments.get("enabled"), bool):
+                return PolicyDecision(False, "DENY_INVALID_ARGS", "cardinal.gaming_mode requires boolean 'enabled'.")
 
         if tool_name == "service.control":
             unit = str(arguments.get("unit", ""))
