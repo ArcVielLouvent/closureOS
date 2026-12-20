@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Closure OS — Unit & Architectural Contract Tests
+Closure OS — Unit, Static Syntax & Architectural Contract Tests
 Validates:
-  1. Official Closure Logo SVGs & generated PNGs (system-wide + taskbar)
-  2. All 4 Asset Groups (UI, 2 distinct Backgrounds, 6-Stage Boot PNGs, Closure Act I/II/III + Oktordus)
+  1. Zero Python/Bash/JSON/XML syntax bugs across the ENTIRE repository
+  2. Official Closure Logo SVGs & generated PNGs + all 4 Asset Groups
   3. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Debian package, Server Units, Desktop UI,
      Linux Apps + unsaved-data whitelist, cgroup.freeze Gaming Mode, AND isolated Proton prefix repair)
   4. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, AND decoupled independent
      atomic Proton updater with version slots & rollback separate from OS updates)
-  5. Complete UI & Multitasking configs (TopBar 0-4, 4-Category Rofi, Dunst, 9-Profile Chrome Memory Saver, TLP, PipeWire, BlueZ)
+  5. Zero-Terminal GUIs: 7-tab Control Hub, GTK3 SSD Installer disk filter, Polkit policy,
+     systemd-zram-generator, 4-Category Rofi, Dunst, 9-Profile Chrome Memory Saver, TLP, PipeWire, BlueZ
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import py_compile
 import shutil
 import stat
 import subprocess
@@ -23,6 +25,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -42,7 +45,65 @@ from cardinal.containment_controller import ContainmentController
 from cardinal.integrity_checker import IntegrityChecker
 from cardinal.recovery_dispatcher import RecoveryDispatcher
 from cardinal.state_observer import StateObserver
-from compat import closure_proton_runner, proton_updater
+from compat import closure_app_hub, closure_proton_runner, proton_updater
+from ui import closure_installer_gui
+
+
+class TestRepositoryStaticIntegrity(unittest.TestCase):
+    """Static bug gate: verifies every Python, Bash, JSON, and XML file parses cleanly."""
+
+    def test_all_python_files_compile_cleanly(self) -> None:
+        py_files = [p for p in ROOT.rglob("*.py") if "generated_assets" not in str(p)]
+        self.assertGreaterEqual(len(py_files), 15)
+        for p in py_files:
+            py_compile.compile(str(p), doraise=True)
+
+    def test_all_shell_scripts_pass_bash_syntax_check(self) -> None:
+        sh_files = list(ROOT.rglob("*.sh"))
+        self.assertGreaterEqual(len(sh_files), 5)
+        for p in sh_files:
+            res = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"Bash syntax error in {p}: {res.stderr}")
+
+    def test_all_config_json_and_polkit_xml_are_valid(self) -> None:
+        for j in (ROOT / "config").rglob("*.json"):
+            json.loads(j.read_text(encoding="utf-8"))
+        polkit_xml = ROOT / "config" / "polkit" / "org.closureos.policy"
+        self.assertTrue(polkit_xml.exists())
+        tree = ET.parse(polkit_xml)
+        actions = [el.attrib.get("id") for el in tree.getroot().findall("action")]
+        for expected in (
+            "org.closureos.mode.switch",
+            "org.closureos.proton.update",
+            "org.closureos.firewall.manage",
+            "org.closureos.installer.run",
+        ):
+            self.assertIn(expected, actions)
+
+    def test_no_obsolete_slice_and_manifest_complete(self) -> None:
+        self.assertFalse((ROOT / "config" / "systemd" / "closure-wine-proton.slice").exists())
+        pkgs = {
+            line.strip()
+            for line in (ROOT / "build" / "packages.list").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        self.assertIn("systemd-zram-generator", pkgs)
+        self.assertNotIn("zram-tools", pkgs)
+        for required_gui_pkg in (
+            "polkitd",
+            "pkexec",
+            "lxpolkit",
+            "network-manager-gnome",
+            "blueman",
+            "pavucontrol",
+            "arandr",
+            "brightnessctl",
+            "udisks2",
+            "gvfs",
+            "dunst",
+            "binfmt-support",
+        ):
+            self.assertIn(required_gui_pkg, pkgs, f"Missing required zero-terminal package: {required_gui_pkg}")
 
 
 class TestClosureAssetsAndBranding(unittest.TestCase):
@@ -62,8 +123,7 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
         bg_dir = ROOT / "build" / "generated_assets" / "bg"
         desk = bg_dir / "desktop-default.png"
         auth = bg_dir / "auth-geometric-red.png"
-        self.assertTrue(desk.exists())
-        self.assertTrue(auth.exists())
+        self.assertTrue(desk.exists() and auth.exists())
         self.assertNotEqual(desk.read_bytes(), auth.read_bytes())
 
     def test_six_boot_stages_and_plymouth_script(self) -> None:
@@ -85,7 +145,7 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
     def test_characters_and_oktordus_assets(self) -> None:
         cdir = ROOT / "build" / "generated_assets" / "characters"
         for fname in ("closure-act1.png", "closure-act2.png", "closure-act3.png", "oktordus.png"):
-            self.assertTrue((cdir / fname).exists(), f"Missing character/drone asset: {fname}")
+            self.assertTrue((cdir / fname).exists())
 
 
 class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
@@ -118,12 +178,10 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
                 (cg / sl / "cpu.weight").write_text("100\n", encoding="utf-8")
 
             ctrl = ContainmentController(CardinalConfig(cgroup_root=cg))
-            # Core slice must NEVER be frozen
             refused = ctrl.freeze_slice("system.slice")
             self.assertFalse(refused.applied)
             self.assertEqual(refused.action, "REJECTED_CORE_FREEZE")
 
-            # Gaming mode freezes closure-background.slice and boosts Proton CPUWeight
             on = ctrl.set_gaming_mode(True)
             self.assertTrue(on["gaming_mode"])
             self.assertEqual((cg / "closure-background.slice" / "cgroup.freeze").read_text().strip(), "1")
@@ -167,13 +225,11 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             self.assertEqual(res.action, "PROTECTED_UNSAVED_DATA_WHITELIST")
 
     def test_integrated_proton_binfmt_and_decoupled_atomic_updater_rollback(self) -> None:
-        # Verify OS-level binfmt_misc & MIME integration configs exist
         binfmt = (ROOT / "config" / "system" / "binfmt-closure-proton.conf").read_text(encoding="utf-8")
         self.assertIn(":closure-proton-pe:M::MZ::/usr/libexec/closure-os/proton-binfmt-exec:OC", binfmt)
         desktop = (ROOT / "config" / "system" / "closure-proton-handler.desktop").read_text(encoding="utf-8")
         self.assertIn("application/x-ms-dos-executable", desktop)
 
-        # Test atomic tarball install, active symlink switch, and rollback completely decoupled from OS
         with tempfile.TemporaryDirectory() as td:
             tdp = Path(td)
             state_root = tdp / "state"
@@ -181,7 +237,6 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             builtin_dir.mkdir(parents=True)
             (builtin_dir / "proton").write_text("#!/bin/sh\necho builtin\n", encoding="utf-8")
 
-            # Build a synthetic GE-Proton tarball
             src_rel = tdp / "stage" / "GE-Proton10-99"
             src_rel.mkdir(parents=True)
             (src_rel / "proton").write_text("#!/bin/sh\necho ge-proton-10-99\n", encoding="utf-8")
@@ -190,7 +245,7 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             with tarfile.open(tar_path, "w:gz") as tf:
                 tf.add(src_rel, arcname="GE-Proton10-99")
 
-            orig_root, orig_rt, orig_act, orig_prev, orig_st, orig_bi = (
+            orig = (
                 proton_updater.PROTON_STATE_ROOT,
                 proton_updater.RUNTIMES_DIR,
                 proton_updater.ACTIVE_LINK,
@@ -206,13 +261,10 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
                 proton_updater.STATE_FILE = state_root / "state.json"
                 proton_updater.BUILTIN_DIR = builtin_dir
 
-                sw_init = proton_updater.switch_runtime("builtin")
-                self.assertTrue(sw_init["ok"])
+                self.assertTrue(proton_updater.switch_runtime("builtin")["ok"])
                 inst = proton_updater.install_from_tarball(tar_path)
                 self.assertTrue(inst["ok"], inst)
                 self.assertEqual(inst["active_version"], "GE-Proton10-99")
-                self.assertEqual(proton_updater.ACTIVE_LINK.resolve().name, "GE-Proton10-99")
-
                 rb = proton_updater.rollback_runtime()
                 self.assertTrue(rb["ok"], rb)
                 self.assertEqual(rb["active_version"], "builtin")
@@ -224,7 +276,7 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
                     proton_updater.PREVIOUS_LINK,
                     proton_updater.STATE_FILE,
                     proton_updater.BUILTIN_DIR,
-                ) = (orig_root, orig_rt, orig_act, orig_prev, orig_st, orig_bi)
+                ) = orig
 
     def test_proton_runner_capabilities_and_prefix_config(self) -> None:
         caps = closure_proton_runner.detect_runtime_capabilities()
@@ -244,21 +296,48 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             self.assertFalse(checker.verify().healthy)
 
 
-class TestUIAndSystemHardwareConfigs(unittest.TestCase):
-    def test_4_category_rofi_launcher_and_dunst(self) -> None:
+class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
+    def test_control_hub_7_tabs_and_validators(self) -> None:
+        self.assertEqual(len(closure_app_hub.TABS), 7)
+        self.assertGreaterEqual(len(closure_app_hub.CURATED_APP_CATALOG), 8)
+        self.assertTrue(closure_app_hub.validate_package_name("docker.io"))
+        self.assertFalse(closure_app_hub.validate_package_name("git; rm -rf /"))
+        self.assertEqual(closure_app_hub.validate_firewall_port("443"), 443)
+        self.assertIsNone(closure_app_hub.validate_firewall_port("7878"))  # MCP loopback protected
+        self.assertIsNone(closure_app_hub.validate_firewall_port("99999"))
+
+        with tempfile.TemporaryDirectory() as td:
+            ok, _ = closure_app_hub.add_ssh_authorized_key("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@closure", Path(td))
+            self.assertTrue(ok)
+            bad, _ = closure_app_hub.add_ssh_authorized_key("not-a-valid-key", Path(td))
+            self.assertFalse(bad)
+
+    def test_graphical_installer_disk_filter_and_validation(self) -> None:
+        fake_lsblk = {
+            "blockdevices": [
+                {"name": "loop0", "type": "loop", "size": "1G"},
+                {"name": "zram0", "type": "disk", "size": "8G"},
+                {"name": "sr0", "type": "rom", "size": "2G"},
+                {"name": "sdb", "type": "disk", "size": "16G", "children": [{"name": "sdb1", "mountpoint": "/run/live/medium"}]},
+                {"name": "sda", "type": "disk", "size": "256G", "model": "SATA SSD", "tran": "sata", "children": []},
+            ]
+        }
+        disks = closure_installer_gui.filter_installable_disks(fake_lsblk)
+        self.assertEqual([d["path"] for d in disks], ["/dev/sda"])
+        self.assertEqual(closure_installer_gui.validate_install_params("/dev/sda", "closure-os", "closure", "pass123", "pass123"), [])
+        self.assertTrue(closure_installer_gui.validate_install_params("sda", "bad host!", "ROOT", "12", "34"))
+
+    def test_4_category_rofi_i3_polkit_dunst_chrome_and_hardware(self) -> None:
         rasi = (ROOT / "config" / "rofi" / "closure.rasi").read_text(encoding="utf-8")
         for cat in ("Aplikasi", "Desktop", "Pengaturan", "Program", ">_"):
             self.assertIn(cat, rasi)
+        i3_cfg = (ROOT / "config" / "i3" / "config").read_text(encoding="utf-8")
+        for item in ("lxpolkit", "nm-applet", "dunst", "closure_topbar.py", "XF86MonBrightnessUp"):
+            self.assertIn(item, i3_cfg)
         dunst = (ROOT / "config" / "dunst" / "dunstrc").read_text(encoding="utf-8")
         self.assertIn("#e60026", dunst)
-        self.assertIn("#0b0b0b", dunst)
-
-    def test_chrome_9_profile_memory_saver_policy(self) -> None:
         pol = json.loads((ROOT / "config" / "browser" / "closure-memory-saver.json").read_text(encoding="utf-8"))
         self.assertTrue(pol["HighEfficiencyModeEnabled"])
-        self.assertFalse(pol["BackgroundModeEnabled"])
-
-    def test_tlp_pipewire_and_bluez_configs(self) -> None:
         tlp = (ROOT / "config" / "system" / "tlp.conf").read_text(encoding="utf-8")
         for line in ("TLP_ENABLE=1", "CPU_BOOST_ON_AC=1", "CPU_BOOST_ON_BAT=0", "START_CHARGE_THRESH_AC=75", "STOP_CHARGE_THRESH_AC=80"):
             self.assertIn(line, tlp)

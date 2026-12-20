@@ -1,22 +1,25 @@
 # Closure OS — Curated Minimal Debian Package Manifest
 # Zero bloatware (no snapd, no telemetry, no heavy DE daemons)
-# Dual-Profile Workstation + Hardened Server OS + Integrated Proton + MCP Automation
+# Dual-Profile Workstation + Hardened Server OS + Integrated Proton + Zero-Terminal GUI + MCP Automation
 
-# Core Kernel, Live Boot, & Firmware
+# Core Kernel, Live Boot, zram (systemd-zram-generator), & Firmware
 linux-image-amd64
 live-boot
 systemd-sysv
+systemd-zram-generator
 dbus
 dbus-x11
 udev
 kmod
 sudo
+polkitd
+pkexec
+lxpolkit
 locales
 ca-certificates
 curl
 wget
 gnupg
-zram-tools
 dosfstools
 parted
 e2fsprogs
@@ -25,6 +28,10 @@ grub-efi-amd64-bin
 efibootmgr
 binfmt-support
 desktop-file-utils
+udisks2
+gvfs
+gvfs-backends
+gvfs-fuse
 
 # Boot Animation (Plymouth 6-Stage) & Stage 7 Auth Display Manager
 plymouth
@@ -39,7 +46,7 @@ xvfb
 xdotool
 scrot
 
-# Minimalist Pitch Black & Crimson Desktop Stack + Visual Notifications
+# Minimalist Pitch Black & Crimson Desktop Stack + Zero-Terminal System GUIs
 i3-wm
 picom
 rofi
@@ -48,6 +55,11 @@ libnotify-bin
 feh
 alacritty
 pcmanfm
+network-manager-gnome
+blueman
+pavucontrol
+arandr
+brightnessctl
 chromium
 firefox-esr
 fonts-jetbrains-mono
@@ -55,7 +67,7 @@ fonts-dejavu-core
 adwaita-icon-theme
 hicolor-icon-theme
 
-# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, TopBar, Dock, HUD, Auth, Companion, Hub)
+# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, Control Hub, Installer, HUD, Auth, Companion)
 python3
 python3-gi
 python3-gi-cairo

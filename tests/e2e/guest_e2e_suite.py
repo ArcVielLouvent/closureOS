@@ -2,18 +2,19 @@
 """
 Closure OS — In-Guest Full End-to-End Verification Suite
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
-  1. Boot sequence & 6-stage Plymouth animation assets + theme active
+  1. Boot sequence, 6-stage Plymouth assets, systemd-zram-generator, cgroups v2
   2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, valid/invalid PAM auth)
-  3. Desktop UI (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst, Logo, Backgrounds, Closure Act I/II/III + Oktordus)
-  4. Native Linux applications + 9-Profile Browser Memory Saver Policy
+  3. Desktop UI & Zero-Terminal GUIs (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst,
+     Polkit/lxpolkit, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/ARandR/Brightnessctl/NM-GUI)
+  4. Native Linux applications + 9-Profile Browser Memory Saver Policy + USB Auto-Mount (udisks2/gvfs)
   5. Integrated OS-Level Proton Subsystem (`binfmt_misc` native .exe, isolated prefix, decoupled `closure-proton-update`)
   6. Hardware subsystems: Wi-Fi, Camera, Speaker + Microphone (PipeWire global user services), Bluetooth, Power (TLP AC <-> BAT)
   7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Debian `dpkg` package audit + Isolated Proton prefix +
      Desktop UI + cgroup.freeze Gaming Mode + Unsaved-Data Whitelist protection
   8. Full Stress Test (Cardinal + Desktop UI + Linux + Proton + stress-ng CPU/RAM/IO concurrently)
   9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/GamingMode/Heal tools
- 10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall,
-     headless multi-user target -> round-trip back to `desktop`)
+ 10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall +
+     port 7878 protection via firewall helper, headless multi-user target -> round-trip back to `desktop`)
 """
 
 from __future__ import annotations
@@ -99,6 +100,8 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert not missing, f"Missing Plymouth boot stages: {missing}"
     assert (ply_dir / "closure-boot.script").exists()
     assert (ply_dir / "closure-logo-64.png").exists()
+    assert Path("/etc/systemd/zram-generator.conf").exists()
+    assert not Path("/etc/systemd/system/closure-wine-proton.slice").exists()
 
     os_rel = Path("/etc/os-release").read_text()
     assert "Closure OS" in os_rel
@@ -134,7 +137,7 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
     }
 
 
-def test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters() -> Dict[str, Any]:
+def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
     logo_paths = [
         Path("/usr/share/closure-os/icons/closure-logo.svg"),
         Path("/usr/share/closure-os/icons/closure-logo-taskbar.svg"),
@@ -149,10 +152,26 @@ def test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters() -> Dict[str, Any]
     for c in chars:
         assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
 
-    # Verify 4-Category Rofi launcher & dunst notification config
+    # Verify 4-Category Rofi, 7-Tab Control Hub, GTK3 SSD Installer, Polkit Policy, & Desktop GUI binaries
     cats = json.loads(run_cmd(["python3", "/usr/lib/closure-os/ui/closure_launcher.py", "--list-categories"]).stdout)
     assert cats["categories"] == ["Aplikasi", "Desktop", "Pengaturan", "Program"]
+
+    hub_meta = json.loads(run_cmd(["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--list-tabs"]).stdout)
+    assert hub_meta["ok"] is True and hub_meta["tab_count"] == 7
+
+    inst_meta = json.loads(run_cmd(["closure-installer-gui", "--list-disks"]).stdout)
+    assert inst_meta["ok"] is True
+
     assert Path("/etc/closure-os/dunst/dunstrc").exists()
+    assert Path("/usr/share/polkit-1/actions/org.closureos.policy").exists()
+    assert Path("/usr/share/applications/closure-control-hub.desktop").exists()
+    assert Path("/usr/share/applications/closure-installer.desktop").exists()
+
+    gui_tools = {
+        name: bool(shutil.which(name))
+        for name in ("pkexec", "lxpolkit", "nm-connection-editor", "blueman-manager", "pavucontrol", "arandr", "brightnessctl", "udisksctl")
+    }
+    assert gui_tools["pkexec"] and gui_tools["pavucontrol"], f"Essential zero-terminal GUI tools missing: {gui_tools}"
 
     time.sleep(3)
     ps = run_cmd(["ps", "-ef"]).stdout
@@ -169,7 +188,8 @@ def test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters() -> Dict[str, Any]
     return {
         "logos_verified": len(logo_paths),
         "characters_and_oktordus_verified": len(chars),
-        "rofi_4_categories": cats["categories"],
+        "control_hub_tabs": hub_meta["tab_count"],
+        "gui_tools": gui_tools,
         "ui_processes": ui_procs,
     }
 
@@ -179,7 +199,6 @@ def test_04_linux_apps_and_9_profile_browser_policy() -> Dict[str, Any]:
     res = run_cmd(["su", "-", "closure", "-c", f"echo 'Closure OS Linux App OK' > {work} && cat {work}"])
     assert res.returncode == 0 and "Closure OS Linux App OK" in res.stdout
 
-    # Verify 9-profile Browser Memory Saver enterprise policy
     pol_path = Path("/etc/chromium/policies/managed/closure-memory-saver.json")
     assert pol_path.exists() and Path("/etc/opt/chrome/policies/managed/closure-memory-saver.json").exists()
     pol = json.loads(pol_path.read_text(encoding="utf-8"))
@@ -191,7 +210,6 @@ def test_04_linux_apps_and_9_profile_browser_policy() -> Dict[str, Any]:
 
 
 def test_05_integrated_proton_subsystem_and_decoupled_updater() -> Dict[str, Any]:
-    # 1. Verify OS-level Proton integration (binfmt_misc + MIME + decoupled updater state)
     assert Path("/etc/binfmt.d/closure-proton.conf").exists()
     assert Path("/usr/libexec/closure-os/proton-binfmt-exec").exists()
     assert Path("/usr/share/applications/closure-proton-handler.desktop").exists()
@@ -201,7 +219,6 @@ def test_05_integrated_proton_subsystem_and_decoupled_updater() -> Dict[str, Any
     assert upd_st["integrated_os_subsystem"] is True
     assert upd_st["decoupled_from_os_updates"] is True
 
-    # 2. Probe integrated Proton runtime & run Windows binary in isolated prefix
     probe = run_cmd(["su", "-", "closure", "-c", "closure-proton --probe"])
     assert probe.returncode == 0, f"Proton probe failed: {probe.stderr}"
     caps = json.loads(probe.stdout)
@@ -308,7 +325,6 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert st["policy"]["package_self_healing"] is True
     assert st["policy"]["cgroup_freeze_supported"] is True
 
-    # A) Core OS File Self-Healing
     canary = Path("/etc/closure-os/cardinal-canary.conf")
     original = canary.read_text(encoding="utf-8")
     canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
@@ -319,11 +335,9 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert canary.read_text(encoding="utf-8") == original
     assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
-    # B) Debian Package Self-Healing (dpkg audit/configure)
     heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
     assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True
 
-    # C) Isolated Proton Prefix Self-Healing
     pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
     (pfx / "pfx").mkdir(parents=True, exist_ok=True)
     stale_lock = pfx / "hung-game.lock"
@@ -336,17 +350,14 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert not stale_lock.exists() and not corrupt_dxvk.exists()
     assert (pfx / ".cardinal-healed").exists()
 
-    # D) Desktop UI Widget Self-Healing
     heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
     assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True
 
-    # E) Gaming Mode (cgroup.freeze on background slice + thaw back)
     gm_on = query_cardinal({"cmd": "gaming_mode", "enabled": True})
     assert gm_on["ok"] is True and gm_on["gaming_mode"] is True
     gm_off = query_cardinal({"cmd": "gaming_mode", "enabled": False})
     assert gm_off["ok"] is True and gm_off["gaming_mode"] is False
 
-    # F) Unsaved-Data Whitelist Safety (VS Code protected)
     prot = query_cardinal({"cmd": "heal", "fault_type": "app", "target": "code"})
     assert prot["allowed"] is False and prot["action"] == "PROTECTED_UNSAVED_DATA_WHITELIST"
 
@@ -482,6 +493,11 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
 
     nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
     assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout
+
+    # Verify GUI firewall helper refuses exposing MCP port 7878
+    fw_7878 = run_cmd(["/usr/libexec/closure-os/closure-firewall-helper", "allow", "tcp", "7878"])
+    assert fw_7878.returncode != 0
+
     assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
     ram_server = sample_guest_resources()["ram_used_mb"]
@@ -500,6 +516,7 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
         "vm_swappiness": swappiness,
         "sshd_active": True,
         "nftables_table_active": True,
+        "mcp_port_7878_refused_by_firewall_helper": True,
         "roundtrip_desktop_restored": True,
     }
 
@@ -508,7 +525,7 @@ def main() -> int:
     tests: List[tuple[str, Callable[[], Dict[str, Any]]]] = [
         ("01_boot_and_plymouth_6_stages", test_01_boot_and_plymouth_6_stages),
         ("02_stage7_authentication", test_02_stage7_authentication),
-        ("03_desktop_ui_topbar_rofi_dunst_logo_chars", test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters),
+        ("03_desktop_ui_and_zero_terminal_guis", test_03_desktop_ui_and_zero_terminal_guis),
         ("04_linux_apps_and_9_profile_browser_policy", test_04_linux_apps_and_9_profile_browser_policy),
         ("05_integrated_proton_and_decoupled_updater", test_05_integrated_proton_subsystem_and_decoupled_updater),
         ("06_hardware_wifi_camera_audio_bt_power", test_06_hardware_wifi_camera_audio_bluetooth_power),

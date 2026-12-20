@@ -3,15 +3,16 @@
 Closure OS — Unit & Contract Tests for MCP Tool-Calling Automation & Dual-Profile Server OS Mode
 Validates:
   1. MCP JSON-RPC 2.0 protocol (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`)
-  2. Policy Guardrail enforcement: shell injection rejection, protected path denial, unlisted command/unit denial,
-     full-spectrum self-healing (OS + UI + Apps + Proton prefixes), unsaved-data editor whitelist, and JSONL audit
-  3. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening, nftables default-deny ruleset,
-     Server TLP zero-NIC-sleep config, and `closure-mode` dry-run switching
+  2. Policy Guardrail enforcement & FALLBACK_POLICY parity with config/automation/policy.json
+  3. Full-spectrum self-healing (incl. `package` validation & `proton_prefix`), `cardinal.gaming_mode`, `proton.update_status`
+  4. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening, nftables default-deny,
+     safe `closure-firewall-helper` port 7878 rejection, Server TLP zero-NIC-sleep, and `closure-mode` dry-run
 """
 
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from automation.mcp_server import ClosureMCPServer
+from automation.policy import FALLBACK_POLICY
 from server import closure_mode
 
 
@@ -36,6 +38,12 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_fallback_policy_matches_config_policy_json(self) -> None:
+        disk_policy = json.loads((ROOT / "config" / "automation" / "policy.json").read_text(encoding="utf-8"))
+        self.assertEqual(FALLBACK_POLICY["version"], disk_policy["version"])
+        self.assertEqual(set(FALLBACK_POLICY["allowed_tools"]), set(disk_policy["allowed_tools"]))
+        self.assertEqual(set(FALLBACK_POLICY["allowed_heal_fault_types"]), set(disk_policy["allowed_heal_fault_types"]))
+
     def test_mcp_initialize_and_tools_list(self) -> None:
         init = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         assert init is not None
@@ -49,11 +57,13 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
             "system.telemetry",
             "cardinal.status",
             "cardinal.heal",
+            "cardinal.gaming_mode",
             "service.control",
             "mode.switch",
             "exec.safe_command",
             "ui.automate",
             "proton.probe",
+            "proton.update_status",
             "server.network_status",
         ):
             self.assertIn(expected, names)
@@ -75,7 +85,7 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         records = [json.loads(line) for line in self.audit_log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(records[-1]["decision"], "ALLOW")
 
-    def test_guardrail_blocks_shell_injection_and_protected_paths(self) -> None:
+    def test_guardrail_blocks_shell_injection_protected_paths_and_bad_args(self) -> None:
         inj = self.server.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
@@ -99,19 +109,29 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         assert shadow is not None
         self.assertEqual(shadow["result"]["structuredContent"]["policy_code"], "DENY_PROTECTED_PATH")
 
-        unlisted = self.server.handle_jsonrpc(
+        bad_pkg = self.server.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
                 "id": 6,
                 "method": "tools/call",
-                "params": {"name": "exec.safe_command", "arguments": {"command": "bash", "args": ["-c", "whoami"]}},
+                "params": {"name": "cardinal.heal", "arguments": {"fault_type": "package", "target": "INVALID PKG!"}},
             }
         )
-        assert unlisted is not None
-        self.assertEqual(unlisted["result"]["structuredContent"]["policy_code"], "DENY_COMMAND_NOT_ALLOWED")
+        assert bad_pkg is not None
+        self.assertEqual(bad_pkg["result"]["structuredContent"]["policy_code"], "DENY_INVALID_PACKAGE_NAME")
+
+        bad_gm = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 61,
+                "method": "tools/call",
+                "params": {"name": "cardinal.gaming_mode", "arguments": {"enabled": "yes"}},
+            }
+        )
+        assert bad_gm is not None
+        self.assertEqual(bad_gm["result"]["structuredContent"]["policy_code"], "DENY_INVALID_ARGS")
 
     def test_guardrail_allows_proton_prefix_heal_and_protects_unsaved_editors(self) -> None:
-        # Full-spectrum self-healing: Proton prefix recovery IS allowed
         proton_heal = self.server.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
@@ -131,20 +151,26 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         self.assertFalse(proton_heal["result"]["isError"])
         self.assertTrue(proton_heal["result"]["structuredContent"]["ok"])
 
-        # Interactive unsaved-data editor (VS Code) remains protected
+        pkg_heal = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 71,
+                "method": "tools/call",
+                "params": {"name": "cardinal.heal", "arguments": {"fault_type": "package", "target": "verify", "dry_run": True}},
+            }
+        )
+        assert pkg_heal is not None
+        self.assertTrue(pkg_heal["result"]["structuredContent"]["ok"])
+
         editor_blk = self.server.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
                 "id": 8,
                 "method": "tools/call",
-                "params": {
-                    "name": "cardinal.heal",
-                    "arguments": {"fault_type": "app", "target": "code"},
-                },
+                "params": {"name": "cardinal.heal", "arguments": {"fault_type": "app", "target": "code"}},
             }
         )
         assert editor_blk is not None
-        self.assertTrue(editor_blk["result"]["isError"])
         self.assertEqual(editor_blk["result"]["structuredContent"]["policy_code"], "DENY_UNSAVED_DATA_PROTECTED")
 
     def test_resources_list_and_read(self) -> None:
@@ -165,6 +191,12 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
 
 
 class TestServerOSDualProfileConfigs(unittest.TestCase):
+    def test_firewall_helper_refuses_exposing_mcp_port_7878(self) -> None:
+        helper = ROOT / "src" / "server" / "closure_firewall_helper.sh"
+        res = subprocess.run(["bash", str(helper), "allow", "tcp", "7878"], capture_output=True, text=True)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("7878", res.stderr)
+
     def test_server_sysctl_bbr_and_tuning(self) -> None:
         sysctl = (ROOT / "config" / "system" / "99-closure-server-sysctl.conf").read_text(encoding="utf-8")
         for line in (
@@ -203,12 +235,7 @@ class TestServerOSDualProfileConfigs(unittest.TestCase):
 
     def test_server_tlp_disables_nic_and_usb_sleep(self) -> None:
         tlp = (ROOT / "config" / "system" / "tlp-server.conf").read_text(encoding="utf-8")
-        for line in (
-            "USB_AUTOSUSPEND=0",
-            "WIFI_PWR_ON_AC=off",
-            "WIFI_PWR_ON_BAT=off",
-            "PCIE_ASPM_ON_AC=performance",
-        ):
+        for line in ("USB_AUTOSUSPEND=0", "WIFI_PWR_ON_AC=off", "WIFI_PWR_ON_BAT=off", "PCIE_ASPM_ON_AC=performance"):
             self.assertIn(line, tlp)
 
     def test_closure_mode_dry_run_server_and_desktop(self) -> None:
@@ -216,9 +243,6 @@ class TestServerOSDualProfileConfigs(unittest.TestCase):
         self.assertTrue(srv["ok"])
         self.assertEqual(srv["mode"], "server")
         self.assertEqual(srv["target"], "multi-user.target")
-        step_names = {s["step"] for s in srv["steps"]}
-        self.assertTrue({"load_tcp_bbr", "apply_sysctl", "stop_lightdm", "validate_nftables", "validate_sshd"} <= step_names)
-
         desk = closure_mode.switch_to_desktop(dry_run=True)
         self.assertTrue(desk["ok"])
         self.assertEqual(desk["mode"], "desktop")

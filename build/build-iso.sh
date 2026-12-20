@@ -3,8 +3,8 @@
 # Integrates:
 #   - Built-in OS-Level Proton Subsystem (binfmt_misc + MIME + Decoupled Atomic Updater)
 #   - Full-Spectrum Cardinal SAO Self-Healing (OS, dpkg, Server, UI, Apps, Proton, cgroup.freeze)
-#   - Pitch Black & Crimson UI (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst, 4-Tab Control Hub)
-#   - 9-Profile Browser Memory Saver Policy + Focus Prioritizer
+#   - Pitch Black & Crimson UI + Zero-Terminal 7-Tab Control Hub + GTK3 SSD Installer + Polkit
+#   - 9-Profile Browser Memory Saver Policy + Focus Prioritizer + systemd-zram-generator
 #   - Global PipeWire + BlueZ + TLP + Dual-Profile Server OS Mode + MCP Tool-Calling Daemon
 set -euo pipefail
 
@@ -75,7 +75,7 @@ apt-get install -y --no-install-recommends ${PKGS[*]} || {
 apt-get install -y --no-install-recommends dxvk umu-launcher 2>/dev/null || true
 CHROOT_APT
 
-log "Installing Closure OS branding, 4-group assets, Plymouth, Cardinal SAO, Integrated Proton, MCP Agent, UI & Server OS mode..."
+log "Installing Closure OS branding, 4-group assets, Plymouth, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server OS mode..."
 
 # 1. OS Release & Hostname
 cp "${REPO_ROOT}/os-release/closure-os.conf" "${CHROOT_DIR}/etc/os-release"
@@ -119,11 +119,12 @@ cp -a "${REPO_ROOT}/src/ui/"*.py "${CHROOT_DIR}/usr/lib/closure-os/ui/"
 cp -a "${REPO_ROOT}/src/compat/"*.py "${CHROOT_DIR}/usr/lib/closure-os/compat/"
 chmod +x "${CHROOT_DIR}/usr/lib/closure-os/"*/*.py
 
-# 5. Libexec Helpers & Integrated OS-Level Proton Subsystem (binfmt_misc + MIME + Decoupled State Tree)
+# 5. Libexec Helpers, Polkit Policies, Desktop Entries, & Integrated OS-Level Proton Subsystem
 mkdir -p "${CHROOT_DIR}/usr/libexec/closure-os" \
          "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin" \
          "${CHROOT_DIR}/var/lib/closure-os/proton/runtimes" \
          "${CHROOT_DIR}/etc/binfmt.d" \
+         "${CHROOT_DIR}/usr/share/polkit-1/actions" \
          "${CHROOT_DIR}/usr/share/applications"
 
 cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
@@ -132,8 +133,14 @@ chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
 cp "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
 chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
 
+cp "${REPO_ROOT}/src/server/closure_firewall_helper.sh" "${CHROOT_DIR}/usr/libexec/closure-os/closure-firewall-helper"
+chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/closure-firewall-helper"
+
+cp "${REPO_ROOT}/config/polkit/org.closureos.policy" "${CHROOT_DIR}/usr/share/polkit-1/actions/org.closureos.policy"
 cp "${REPO_ROOT}/config/system/binfmt-closure-proton.conf" "${CHROOT_DIR}/etc/binfmt.d/closure-proton.conf"
 cp "${REPO_ROOT}/config/system/closure-proton-handler.desktop" "${CHROOT_DIR}/usr/share/applications/closure-proton-handler.desktop"
+cp "${REPO_ROOT}/config/system/closure-control-hub.desktop" "${CHROOT_DIR}/usr/share/applications/closure-control-hub.desktop"
+cp "${REPO_ROOT}/config/system/closure-installer.desktop" "${CHROOT_DIR}/usr/share/applications/closure-installer.desktop"
 
 # Initialize decoupled Proton runtime symlink -> built-in OS Proton slot (updatable independently of OS)
 echo "closure-builtin-wow64-1.0" > "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin/version"
@@ -156,6 +163,12 @@ chmod 755 "${CHROOT_DIR}/usr/local/bin/install-closure-os"
 
 cp "${REPO_ROOT}/src/compat/install_ge_proton.sh" "${CHROOT_DIR}/usr/local/bin/closure-install-proton"
 chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-install-proton"
+
+cat > "${CHROOT_DIR}/usr/local/bin/closure-installer-gui" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/ui/closure_installer_gui.py "$@"
+EOF
+chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-installer-gui"
 
 cat > "${CHROOT_DIR}/usr/local/bin/closure-proton" <<'EOF'
 #!/usr/bin/env bash
@@ -205,7 +218,6 @@ cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${CHROOT_DIR}/etc/systemd
 mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,dunst,alacritty,profiles,server}
 cp "${REPO_ROOT}/config/automation/policy.json" "${CHROOT_DIR}/etc/closure-os/agent-policy.json"
 
-# Managed 9-Profile Browser Memory Saver policies (Chromium + Google Chrome)
 mkdir -p "${CHROOT_DIR}/etc/chromium/policies/managed" "${CHROOT_DIR}/etc/opt/chrome/policies/managed"
 cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/chromium/policies/managed/closure-memory-saver.json"
 cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/opt/chrome/policies/managed/closure-memory-saver.json"
@@ -246,15 +258,27 @@ mkdir -p "${CHROOT_DIR}/etc/lightdm"
 cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${CHROOT_DIR}/etc/lightdm/lightdm.conf"
 cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${CHROOT_DIR}/etc/lightdm/lightdm-gtk-greeter.conf"
 
-# 9. Core Integrity Canary & Golden Backup
+# 9. Core Integrity Canary & Immutable Golden Backups
 echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf"
-mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d"
+mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os" \
+         "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d" \
+         "${CHROOT_DIR}/var/backups/closure-os-core/etc/binfmt.d" \
+         "${CHROOT_DIR}/var/backups/closure-os-core/usr/share/polkit-1/actions"
 cp -a "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
 cp -a "${CHROOT_DIR}/etc/closure-os/agent-policy.json" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
 cp -a "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
+cp -a "${CHROOT_DIR}/etc/binfmt.d/closure-proton.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/binfmt.d/"
+cp -a "${CHROOT_DIR}/usr/share/polkit-1/actions/org.closureos.policy" "${CHROOT_DIR}/var/backups/closure-os-core/usr/share/polkit-1/actions/"
 
-# 10. Configure Users, Services, Global PipeWire User Services, Desktop MIME, Plymouth, & Integrity Manifest
+# 10. Configure Users, Build-Time Syntax Validation, Services, Global PipeWire, Desktop MIME, Plymouth, & Integrity Manifest
 chroot "${CHROOT_DIR}" /bin/bash -e <<'CHROOT_CFG'
+# Build-time zero-syntax-bug gate for all Closure OS Python modules & shell helpers
+python3 -m compileall -q /usr/lib/closure-os
+bash -n /usr/libexec/closure-os/heal_core.sh \
+        /usr/libexec/closure-os/proton-binfmt-exec \
+        /usr/libexec/closure-os/closure-firewall-helper \
+        /usr/local/bin/install-closure-os
+
 groupadd -f sshusers
 if ! id -u closure >/dev/null 2>&1; then
     useradd -m -s /bin/bash -G sudo,audio,video,netdev,bluetooth,plugdev,sshusers closure
@@ -275,7 +299,6 @@ cp /etc/closure-os/i3/config /home/closure/.config/i3/config
 cp /etc/closure-os/alacritty/alacritty.toml /home/closure/.config/alacritty/alacritty.toml
 chown -R closure:closure /home/closure
 
-# Enable core system services & decoupled Proton weekly update timer
 systemctl enable cardinal-sao.service || true
 systemctl enable closure-agentd.service || true
 systemctl enable closure-proton-update.timer || true
@@ -313,6 +336,7 @@ sha256sum \
     /etc/closure-os/profiles/99-closure-server-sysctl.conf \
     /etc/ssh/sshd_config.d/99-closure-hardening.conf \
     /etc/binfmt.d/closure-proton.conf \
+    /usr/share/polkit-1/actions/org.closureos.policy \
     /etc/os-release \
     > /etc/closure-os/core-integrity.sha256
 
