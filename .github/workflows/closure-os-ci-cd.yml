@@ -480,3 +480,43 @@ jobs:
               --title "Closure OS ${REL_VER} (PRTS-Crimson // Arch Minimal)" \
               --notes-file release-notes.md
           fi
+  publish-release-tag:
+    name: "5. Tag & Sync release/v1.0"
+    needs:
+      - unit-and-static-gate
+      - build-arch-iso
+      - qemu-e2e-validation
+      - telemetry-and-release-gate
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.unit-and-static-gate.result == 'success' &&
+      needs.build-arch-iso.result == 'success' &&
+      needs.qemu-e2e-validation.result == 'success' &&
+      needs.telemetry-and-release-gate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create annotated release tag & fast-forward release/v1.0
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          DATE_TAG="$(date -u +%Y%m%d)"
+          TAG_NAME="v${CLOSURE_VERSION}-${DATE_TAG}-${SHORT_SHA}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
+            git tag -a "${TAG_NAME}" -m "Closure OS ${TAG_NAME} (all 4 CI/CD gates passed on ${SHORT_SHA})"
+            git push origin "refs/tags/${TAG_NAME}"
+          fi
+
+          git fetch origin release/v1.0:refs/remotes/origin/release/v1.0 || true
+          git push origin "HEAD:refs/heads/release/v1.0"
