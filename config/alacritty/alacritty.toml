@@ -1,0 +1,28 @@
+# Closure OS — Alacritty Terminal Configuration (Pitch Black & Deep Crimson)
+
+[window]
+padding = { x = 10, y = 10 }
+decorations = "none"
+opacity = 0.96
+
+[font]
+normal = { family = "JetBrains Mono", style = "Regular" }
+size = 10.5
+
+[colors.primary]
+background = "#0b0b0b"
+foreground = "#ffffff"
+
+[colors.cursor]
+text = "#000000"
+cursor = "#e60026"
+
+[colors.normal]
+black   = "#0b0b0b"
+red     = "#e60026"
+green   = "#22c55e"
+yellow  = "#f59e0b"
+blue    = "#38bdf8"
+magenta = "#ff1a3c"
+cyan    = "#94a3b8"
+white   = "#ffffff"
