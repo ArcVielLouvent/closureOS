@@ -8,29 +8,15 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Optional
+from typing import Any, Dict, Optional
 
 DEFAULT_POLICY_PATH = Path(os.environ.get("CLOSURE_AGENT_POLICY", "/etc/closure-os/agent-policy.json"))
 
-# Blocks shell separators, subshells, redirections, and newline injection (never normal letters)
+# Blocks shell separators, subshells, redirections, and newline injection
 SHELL_META_RE = re.compile(r"[;&|`$<>\n\r]")
 
-WINE_PROTON_TOKENS: FrozenSet[str] = frozenset(
-    {
-        "wine",
-        "wineserver",
-        "wine64",
-        "proton",
-        "dxvk",
-        "vkd3d",
-        ".wine",
-        "pfx",
-        "closure-wine-proton.slice",
-    }
-)
-
 FALLBACK_POLICY: Dict[str, Any] = {
-    "version": "1.0.0",
+    "version": "2.0.0",
     "mode": "enforce",
     "audit_log": "/var/log/closure-agentd-audit.jsonl",
     "bind_loopback_only": True,
@@ -40,15 +26,18 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "system.telemetry",
         "cardinal.status",
         "cardinal.verify_integrity",
+        "cardinal.heal",
         "cardinal.heal_core",
         "service.control",
         "mode.get",
         "mode.switch",
         "exec.safe_command",
         "ui.automate",
+        "proton.probe",
         "wine.probe",
         "server.network_status",
     ],
+    "allowed_heal_fault_types": ["unit", "file", "cache", "ui", "app", "proton_prefix"],
     "allowed_commands": [
         "uname",
         "uptime",
@@ -78,9 +67,22 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "fail2ban.service",
     ],
     "allowed_service_actions": ["status", "is-active", "start", "stop", "restart", "reload"],
+    "unsaved_data_protected_apps": [
+        "code",
+        "code-oss",
+        "vscodium",
+        "vim",
+        "nvim",
+        "nano",
+        "soffice.bin",
+        "libreoffice",
+        "gimp",
+        "blender",
+        "inkscape",
+    ],
     "forbidden_path_prefixes": ["/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/boot", "/root/.ssh"],
     "forbidden_tokens": ["rm -rf", "mkfs", "dd if=", ":(){", "chmod 777 /", "curl|", "wget|"],
-    "wine_proton_write_forbidden": True,
+    "full_spectrum_self_healing": True,
 }
 
 
@@ -92,7 +94,7 @@ class PolicyDecision:
 
 
 class PolicyGuardrail:
-    """Enforces strict allowlist, Wine/Proton non-interference, and audit logging on every tool call."""
+    """Enforces strict allowlist, unsaved-data editor protection, and audit logging on every tool call."""
 
     def __init__(self, policy_path: Optional[Path] = None, audit_log: Optional[Path] = None) -> None:
         self.policy_path = policy_path or DEFAULT_POLICY_PATH
@@ -109,10 +111,6 @@ class PolicyGuardrail:
             except Exception:
                 pass
         return dict(FALLBACK_POLICY)
-
-    def _contains_wine_token(self, text: str) -> bool:
-        low = text.lower()
-        return any(tok in low for tok in WINE_PROTON_TOKENS)
 
     def _contains_forbidden_path(self, text: str) -> Optional[str]:
         for pref in self.policy.get("forbidden_path_prefixes", []):
@@ -141,14 +139,21 @@ class PolicyGuardrail:
         if bad_path:
             return PolicyDecision(False, "DENY_PROTECTED_PATH", f"Access to protected path '{bad_path}' is denied.")
 
-        # Hard Wine/Proton non-interference guardrail for any recovery target
-        if self.policy.get("wine_proton_write_forbidden", True) and tool_name == "cardinal.heal_core":
-            if self._contains_wine_token(str(arguments.get("target", ""))):
-                return PolicyDecision(
-                    False,
-                    "DENY_WINE_NON_INTERFERENCE",
-                    "Policy strictly forbids auto-recovery or modification of Wine/Proton runtime targets.",
-                )
+        if tool_name in ("cardinal.heal", "cardinal.heal_core"):
+            ft = str(arguments.get("fault_type", ""))
+            target = str(arguments.get("target", ""))
+            if ft not in self.policy.get("allowed_heal_fault_types", []):
+                return PolicyDecision(False, "DENY_INVALID_FAULT_TYPE", f"Heal fault_type '{ft}' is not allowed.")
+            if SHELL_META_RE.search(target):
+                return PolicyDecision(False, "DENY_SHELL_INJECTION", f"Rejected shell metacharacter in target '{target}'.")
+            if ft == "app":
+                base_app = Path(target.strip()).name.lower()
+                if base_app in self.policy.get("unsaved_data_protected_apps", []):
+                    return PolicyDecision(
+                        False,
+                        "DENY_UNSAVED_DATA_PROTECTED",
+                        f"Application '{base_app}' is protected by unsaved-data whitelist.",
+                    )
 
         if tool_name == "service.control":
             unit = str(arguments.get("unit", ""))

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "mode": "enforce",
   "audit_log": "/var/log/closure-agentd-audit.jsonl",
   "bind_loopback_only": true,
@@ -9,14 +9,24 @@
     "system.telemetry",
     "cardinal.status",
     "cardinal.verify_integrity",
+    "cardinal.heal",
     "cardinal.heal_core",
     "service.control",
     "mode.get",
     "mode.switch",
     "exec.safe_command",
     "ui.automate",
+    "proton.probe",
     "wine.probe",
     "server.network_status"
+  ],
+  "allowed_heal_fault_types": [
+    "unit",
+    "file",
+    "cache",
+    "ui",
+    "app",
+    "proton_prefix"
   ],
   "allowed_commands": [
     "uname",
@@ -54,6 +64,19 @@
     "restart",
     "reload"
   ],
+  "unsaved_data_protected_apps": [
+    "code",
+    "code-oss",
+    "vscodium",
+    "vim",
+    "nvim",
+    "nano",
+    "soffice.bin",
+    "libreoffice",
+    "gimp",
+    "blender",
+    "inkscape"
+  ],
   "forbidden_path_prefixes": [
     "/etc/shadow",
     "/etc/gshadow",
@@ -70,5 +93,5 @@
     "curl|",
     "wget|"
   ],
-  "wine_proton_write_forbidden": true
+  "full_spectrum_self_healing": true
 }

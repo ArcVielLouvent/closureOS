@@ -4,7 +4,7 @@ Closure OS — Unit & Contract Tests for MCP Tool-Calling Automation & Dual-Prof
 Validates:
   1. MCP JSON-RPC 2.0 protocol (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`)
   2. Policy Guardrail enforcement: shell injection rejection, protected path denial, unlisted command/unit denial,
-     hard Wine/Proton non-interference alignment, dry-run mode, and JSONL audit logging
+     full-spectrum self-healing (OS + UI + Apps + Proton prefixes), unsaved-data editor whitelist, and JSONL audit
   3. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening, nftables default-deny ruleset,
      Server TLP zero-NIC-sleep config, and `closure-mode` dry-run switching
 """
@@ -48,12 +48,12 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         for expected in (
             "system.telemetry",
             "cardinal.status",
-            "cardinal.heal_core",
+            "cardinal.heal",
             "service.control",
             "mode.switch",
             "exec.safe_command",
             "ui.automate",
-            "wine.probe",
+            "proton.probe",
             "server.network_status",
         ):
             self.assertIn(expected, names)
@@ -110,24 +110,45 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         assert unlisted is not None
         self.assertEqual(unlisted["result"]["structuredContent"]["policy_code"], "DENY_COMMAND_NOT_ALLOWED")
 
-    def test_guardrail_blocks_wine_proton_recovery(self) -> None:
-        resp = self.server.handle_jsonrpc(
+    def test_guardrail_allows_proton_prefix_heal_and_protects_unsaved_editors(self) -> None:
+        # Full-spectrum self-healing: Proton prefix recovery IS allowed
+        proton_heal = self.server.handle_jsonrpc(
             {
                 "jsonrpc": "2.0",
                 "id": 7,
                 "method": "tools/call",
                 "params": {
-                    "name": "cardinal.heal_core",
-                    "arguments": {"fault_type": "file", "target": "/home/closure/.wine/drive_c/test.dll"},
+                    "name": "cardinal.heal",
+                    "arguments": {
+                        "fault_type": "proton_prefix",
+                        "target": "/home/closure/.local/share/closure/proton-prefixes/default",
+                        "dry_run": True,
+                    },
                 },
             }
         )
-        assert resp is not None
-        self.assertTrue(resp["result"]["isError"])
-        self.assertEqual(resp["result"]["structuredContent"]["policy_code"], "DENY_WINE_NON_INTERFERENCE")
+        assert proton_heal is not None
+        self.assertFalse(proton_heal["result"]["isError"])
+        self.assertTrue(proton_heal["result"]["structuredContent"]["ok"])
+
+        # Interactive unsaved-data editor (VS Code) remains protected
+        editor_blk = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "cardinal.heal",
+                    "arguments": {"fault_type": "app", "target": "code"},
+                },
+            }
+        )
+        assert editor_blk is not None
+        self.assertTrue(editor_blk["result"]["isError"])
+        self.assertEqual(editor_blk["result"]["structuredContent"]["policy_code"], "DENY_UNSAVED_DATA_PROTECTED")
 
     def test_resources_list_and_read(self) -> None:
-        res_list = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 8, "method": "resources/list", "params": {}})
+        res_list = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 9, "method": "resources/list", "params": {}})
         assert res_list is not None
         uris = {r["uri"] for r in res_list["result"]["resources"]}
         self.assertIn("closure://telemetry", uris)
@@ -135,12 +156,12 @@ class TestMCPToolCallingAndGuardrails(unittest.TestCase):
         self.assertIn("closure://mode", uris)
 
         pol = self.server.handle_jsonrpc(
-            {"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": "closure://policy"}}
+            {"jsonrpc": "2.0", "id": 10, "method": "resources/read", "params": {"uri": "closure://policy"}}
         )
         assert pol is not None
         parsed = json.loads(pol["result"]["contents"][0]["text"])
         self.assertTrue(parsed["bind_loopback_only"])
-        self.assertTrue(parsed["wine_proton_write_forbidden"])
+        self.assertTrue(parsed["full_spectrum_self_healing"])
 
 
 class TestServerOSDualProfileConfigs(unittest.TestCase):

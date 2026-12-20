@@ -6,12 +6,13 @@ Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requi
   2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, valid/invalid PAM auth)
   3. Desktop UI, Official Logo (taskbar & hicolor), Backgrounds, Character (Act I/II/III) & Oktordus
   4. Native Linux applications (CLI/GUI/file workflow)
-  5. Windows application execution inside isolated Wine/Proton prefix
+  5. Windows application execution inside isolated Proton prefix (`closure-proton`)
   6. Hardware subsystems: Wi-Fi (mac80211_hwsim/NM), Camera (vivid/V4L2), Speaker + Microphone (PipeWire),
      Bluetooth (BlueZ + WirePlumber), Power & Battery (TLP AC <-> BAT switching)
-  7. Cardinal SAO live core self-healing + STRICT zero-interference verification on Wine/Proton
-  8. Full Stress Test (Cardinal + Desktop UI + Linux + Wine + stress-ng CPU/RAM/IO concurrently)
-  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Audit Trail
+  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary repair + Isolated Proton prefix repair
+     (stale lock & broken DXVK cache cleanup) + Desktop UI recovery + Unsaved-Data Whitelist protection
+  8. Full Stress Test (Cardinal + Desktop UI + Linux + Proton + stress-ng CPU/RAM/IO concurrently)
+  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/Heal tools
  10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall,
      headless multi-user target -> round-trip back to `desktop`)
 """
@@ -65,7 +66,7 @@ def sample_guest_resources() -> Dict[str, Any]:
 
 def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(5.0)
+        s.settimeout(6.0)
         s.connect("/run/cardinal/cardinal.sock")
         s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         return json.loads(s.recv(65536).decode("utf-8"))
@@ -73,7 +74,7 @@ def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def query_mcp_unix(payload: Dict[str, Any]) -> Dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(5.0)
+        s.settimeout(6.0)
         s.connect("/run/closure-agentd/mcp.sock")
         s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         buf = b""
@@ -175,24 +176,25 @@ def test_04_linux_apps_normal_usage() -> Dict[str, Any]:
     return {"file_io_ok": True, "available_apps": bins}
 
 
-def test_05_windows_apps_via_wine() -> Dict[str, Any]:
-    probe = run_cmd(["su", "-", "closure", "-c", "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --probe"])
-    assert probe.returncode == 0, f"Wine probe failed: {probe.stderr}"
+def test_05_windows_apps_via_proton() -> Dict[str, Any]:
+    probe = run_cmd(["su", "-", "closure", "-c", "closure-proton --probe"])
+    assert probe.returncode == 0, f"Proton probe failed: {probe.stderr}"
     caps = json.loads(probe.stdout)
-    assert caps["wine_binary"], "Wine binary missing!"
-    assert caps["cardinal_auto_recovery"] is False
+    assert caps["binary"], "Proton/Wine compatibility binary missing!"
+    assert caps["proton_preferred"] is True
+    assert caps["cardinal_self_healing_enabled"] is True
 
     win_run = run_cmd(
         [
             "su", "-", "closure", "-c",
-            "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --prefix e2e-win-app cmd /c 'echo CLOSURE_WINDOWS_APP_OK'"
+            "closure-proton --prefix e2e-proton-app cmd /c 'echo CLOSURE_PROTON_APP_OK'"
         ],
         timeout=90,
     )
-    assert win_run.returncode == 0, f"Windows cmd.exe via Wine failed: {win_run.stdout} {win_run.stderr}"
-    assert "CLOSURE_WINDOWS_APP_OK" in win_run.stdout, f"Unexpected Wine output: {win_run.stdout}"
-    prefix_dir = Path("/home/closure/.local/share/closure/prefixes/e2e-win-app")
-    assert prefix_dir.exists(), "Isolated Wine prefix was not created"
+    assert win_run.returncode == 0, f"Windows cmd.exe via Proton failed: {win_run.stdout} {win_run.stderr}"
+    assert "CLOSURE_PROTON_APP_OK" in win_run.stdout, f"Unexpected Proton output: {win_run.stdout}"
+    prefix_dir = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app/pfx")
+    assert prefix_dir.exists(), "Isolated Proton STEAM_COMPAT_DATA_PATH/pfx directory was not created"
     return {"capabilities": caps, "windows_cmd_stdout": win_run.stdout.strip(), "isolated_prefix": str(prefix_dir)}
 
 
@@ -265,31 +267,51 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     return hw
 
 
-def test_07_cardinal_self_healing_and_wine_non_interference() -> Dict[str, Any]:
+def test_07_cardinal_full_spectrum_self_healing() -> Dict[str, Any]:
     st = query_cardinal({"cmd": "status"})
     assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
-    assert st["policy_locked"]["wine_proton_no_auto_recovery"] is True
+    assert st["policy"]["full_spectrum_self_healing"] is True
+    assert st["policy"]["proton_prefix_self_healing"] is True
 
-    wine_req = query_cardinal({"cmd": "heal_core", "fault_type": "file", "target": "/home/closure/.wine/system.reg"})
-    assert wine_req["allowed"] is False, f"Cardinal violated locked Wine non-interference policy: {wine_req}"
-    assert wine_req["action"] == "REJECTED_POLICY_WINE_NON_INTERFERENCE"
-
+    # A) Core OS Self-Healing: tamper golden core canary & verify restoration
     canary = Path("/etc/closure-os/cardinal-canary.conf")
     original = canary.read_text(encoding="utf-8")
     canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
     check_bad = query_cardinal({"cmd": "verify_integrity"})
     assert check_bad["healthy"] is False and str(canary) in check_bad["corrupted"]
 
-    heal = query_cardinal({"cmd": "heal_core", "fault_type": "file", "target": str(canary)})
-    assert heal["allowed"] is True and heal["succeeded"] is True, f"Core heal failed: {heal}"
-    assert canary.read_text(encoding="utf-8") == original, "Core canary was not restored to exact golden content!"
-    check_ok = query_cardinal({"cmd": "verify_integrity"})
-    assert check_ok["healthy"] is True
+    heal_core = query_cardinal({"cmd": "heal", "fault_type": "file", "target": str(canary)})
+    assert heal_core["allowed"] is True and heal_core["succeeded"] is True, f"Core heal failed: {heal_core}"
+    assert canary.read_text(encoding="utf-8") == original
+    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
+
+    # B) Isolated Proton Prefix Self-Healing: inject stale lock & corrupt DXVK shader cache
+    pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
+    (pfx / "pfx").mkdir(parents=True, exist_ok=True)
+    stale_lock = pfx / "hung-game.lock"
+    corrupt_dxvk = pfx / "pfx" / "shader.dxvk-cache"
+    stale_lock.write_text("STALE_LOCK", encoding="utf-8")
+    corrupt_dxvk.write_text("CORRUPT_SHADER", encoding="utf-8")
+
+    heal_proton = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": str(pfx)})
+    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True, f"Proton prefix heal failed: {heal_proton}"
+    assert not stale_lock.exists() and not corrupt_dxvk.exists(), "Cardinal did not purge stale Proton lock/shader cache"
+    assert (pfx / ".cardinal-healed").exists()
+
+    # C) Desktop UI Widget Self-Healing
+    heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
+    assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True, f"Desktop UI heal failed: {heal_ui}"
+
+    # D) Linux App Unsaved-Data Whitelist Safety (VS Code must NOT be force-killed)
+    prot = query_cardinal({"cmd": "heal", "fault_type": "app", "target": "code"})
+    assert prot["allowed"] is False and prot["action"] == "PROTECTED_UNSAVED_DATA_WHITELIST"
 
     return {
         "cardinal_status": st["status"],
-        "wine_interference_blocked": True,
         "core_self_healing_verified": True,
+        "proton_prefix_self_healing_verified": True,
+        "desktop_ui_self_healing_verified": True,
+        "unsaved_data_whitelist_verified": True,
     }
 
 
@@ -302,10 +324,10 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
         stderr=subprocess.PIPE,
         text=True,
     )
-    wine_proc = subprocess.Popen(
+    proton_proc = subprocess.Popen(
         [
             "su", "-", "closure", "-c",
-            "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --prefix e2e-stress cmd /c 'echo STRESS_WINE_OK'"
+            "closure-proton --prefix e2e-stress cmd /c 'echo STRESS_PROTON_OK'"
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -323,12 +345,12 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
         samples.append(s)
 
     stress_out, stress_err = stress_proc.communicate(timeout=30)
-    wine_out, wine_err = wine_proc.communicate(timeout=45)
+    proton_out, proton_err = proton_proc.communicate(timeout=45)
     after = sample_guest_resources()
 
     post_cardinal = query_cardinal({"cmd": "status"})
-    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_CORE")
-    assert wine_proc.returncode == 0, f"Wine failed during stress test: {wine_out} {wine_err}"
+    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_SYSTEM", "RECOVERING_PROTON")
+    assert proton_proc.returncode == 0, f"Proton failed during stress test: {proton_out} {proton_err}"
 
     return {
         "before": before,
@@ -336,68 +358,73 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
         "peak_load1": max(s["load1"] for s in samples),
         "after": after,
         "stress_ng_rc": stress_proc.returncode,
-        "wine_under_stress_ok": "STRESS_WINE_OK" in wine_out,
+        "proton_under_stress_ok": "STRESS_PROTON_OK" in proton_out,
         "cardinal_survived_stress": post_cardinal["status"],
         "samples": samples,
     }
 
 
 def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
-    """Verifies live closure-agentd MCP daemon over UNIX socket + loopback HTTP + guardrail rejections."""
     svc = run_cmd(["systemctl", "is-active", "closure-agentd.service"]).stdout.strip()
     assert svc == "active", f"closure-agentd.service is not active (state={svc})"
 
-    # 1. HTTP loopback health endpoint
     with urllib.request.urlopen("http://127.0.0.1:7878/health", timeout=5) as resp:
         health = json.loads(resp.read().decode("utf-8"))
     assert health.get("status") == "ok" and health.get("service") == "closure-agentd"
 
-    # 2. MCP initialize & tools/list over UNIX socket
     init = query_mcp_unix({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert init["result"]["serverInfo"]["name"] == "closure-os-agentd"
 
     tools = query_mcp_unix({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tool_names = [t["name"] for t in tools["result"]["tools"]]
-    assert "system.telemetry" in tool_names and "mode.switch" in tool_names
+    assert "proton.probe" in tool_names and "cardinal.heal" in tool_names
 
-    # 3. Valid tool call: system.telemetry + ui.automate display_info
+    # Valid tool calls: telemetry + proton.probe + Proton prefix self-heal
     tel = query_mcp_unix({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "system.telemetry", "arguments": {}}})
     assert tel["result"]["structuredContent"]["ok"] is True
 
-    ui_info = query_mcp_unix({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "ui.automate", "arguments": {"action": "display_info"}}})
-    assert ui_info["result"]["structuredContent"]["ok"] is True
+    p_probe = query_mcp_unix({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "proton.probe", "arguments": {}}})
+    assert p_probe["result"]["structuredContent"]["ok"] is True
 
-    # 4. Guardrail enforcement: shell injection & Wine recovery MUST be blocked
-    inj = query_mcp_unix({
+    p_heal = query_mcp_unix({
         "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": {
+            "name": "cardinal.heal",
+            "arguments": {"fault_type": "proton_prefix", "target": "/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app"},
+        },
+    })
+    assert p_heal["result"]["structuredContent"]["ok"] is True
+
+    # Guardrail rejections: shell injection & unsaved-data protected editor
+    inj = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
         "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; rm -rf /"]}},
     })
     assert inj["result"]["isError"] is True and inj["result"]["structuredContent"]["blocked"] is True
 
-    wine_blk = query_mcp_unix({
-        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
-        "params": {"name": "cardinal.heal_core", "arguments": {"fault_type": "file", "target": "/home/closure/.wine/user.reg"}},
+    ed_blk = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "cardinal.heal", "arguments": {"fault_type": "app", "target": "code"}},
     })
-    assert wine_blk["result"]["structuredContent"]["policy_code"] == "DENY_WINE_NON_INTERFERENCE"
+    assert ed_blk["result"]["structuredContent"]["policy_code"] == "DENY_UNSAVED_DATA_PROTECTED"
 
     audit_path = Path("/var/log/closure-agentd-audit.jsonl")
-    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 4
+    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 5
 
     return {
         "daemon_active": True,
         "http_loopback_health": health,
         "tool_count": len(tool_names),
+        "proton_probe_and_heal_ok": True,
         "shell_injection_blocked": True,
-        "wine_interference_blocked": True,
+        "unsaved_editor_protected": True,
         "audit_entries": len(audit_path.read_text().splitlines()),
     }
 
 
 def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
-    """Tests live switching into Headless Server OS Mode, validates BBR/SSH/nftables/headless state, and restores Desktop."""
     ram_desktop = sample_guest_resources()["ram_used_mb"]
 
-    # Switch to Server OS Mode via MCP tool `mode.switch`
     sw_srv = query_mcp_unix({
         "jsonrpc": "2.0", "id": 10, "method": "tools/call",
         "params": {"name": "mode.switch", "arguments": {"mode": "server"}},
@@ -405,36 +432,30 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
     assert sw_srv["result"]["structuredContent"]["ok"] is True, f"mode.switch server failed: {sw_srv}"
     time.sleep(2)
 
-    # Verify headless target & lightdm stopped
     def_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
     lightdm_st = run_cmd(["systemctl", "is-active", "lightdm.service"]).stdout.strip()
     assert def_target == "multi-user.target", f"Expected multi-user.target, got {def_target}"
     assert lightdm_st != "active", f"Expected lightdm stopped in Server Mode, got {lightdm_st}"
 
-    # Verify Server network stack (TCP BBR, fq qdisc, low swappiness=10)
     cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
     qdisc = Path("/proc/sys/net/core/default_qdisc").read_text().strip()
     swappiness = Path("/proc/sys/vm/swappiness").read_text().strip()
     assert cc == "bbr", f"Expected TCP congestion control 'bbr', got '{cc}'"
     assert swappiness == "10", f"Expected server vm.swappiness=10, got '{swappiness}'"
 
-    # Verify hardened OpenSSH config syntax & service active
     sshd_t = run_cmd(["sshd", "-t"])
     ssh_active = run_cmd(["systemctl", "is-active", "ssh.service"]).stdout.strip()
     assert sshd_t.returncode == 0, f"sshd -t failed: {sshd_t.stderr}"
     assert ssh_active == "active", f"ssh.service not active in Server Mode: {ssh_active}"
 
-    # Verify nftables ruleset syntax & live active kernel table
     nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
     assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout, f"nftables closure_filter missing: {nft_list.stderr}"
 
-    # Verify Cardinal core integrity remained 100% healthy across mode switch
     intg = query_cardinal({"cmd": "verify_integrity"})
     assert intg["healthy"] is True, f"Core integrity failed after server mode switch: {intg}"
 
     ram_server = sample_guest_resources()["ram_used_mb"]
 
-    # Round-trip back to Desktop Mode cleanly
     sw_desk = query_mcp_unix({
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": {"name": "mode.switch", "arguments": {"mode": "desktop"}},
@@ -464,9 +485,9 @@ def main() -> int:
         ("02_stage7_authentication", test_02_stage7_authentication),
         ("03_desktop_ui_logo_bg_characters", test_03_desktop_ui_logo_backgrounds_and_characters),
         ("04_linux_apps_normal_usage", test_04_linux_apps_normal_usage),
-        ("05_windows_apps_via_wine", test_05_windows_apps_via_wine),
+        ("05_windows_apps_via_proton", test_05_windows_apps_via_proton),
         ("06_hardware_wifi_camera_audio_bt_power", test_06_hardware_wifi_camera_audio_bluetooth_power),
-        ("07_cardinal_self_healing_and_wine_guard", test_07_cardinal_self_healing_and_wine_non_interference),
+        ("07_cardinal_full_spectrum_self_healing", test_07_cardinal_full_spectrum_self_healing),
         ("08_full_system_stress_test", test_08_full_system_stress_test),
         ("09_mcp_tool_calling_and_guardrails", test_09_mcp_tool_calling_and_guardrails),
         ("10_server_os_mode_bbr_ssh_nftables", test_10_server_os_mode_bbr_ssh_nftables),

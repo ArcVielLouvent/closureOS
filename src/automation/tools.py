@@ -36,7 +36,7 @@ def _query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"status": "OFFLINE", "error": f"Cardinal socket not found at {CARDINAL_SOCK}"}
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(4.0)
+            s.settimeout(6.0)
             s.connect(str(CARDINAL_SOCK))
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             raw = s.recv(65536).decode("utf-8", errors="ignore")
@@ -49,15 +49,11 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {
         "name": "system.telemetry",
         "description": "Read real-time Closure OS CPU load, RAM, disk usage, kernel PSI pressure, and active OS profile.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": False,
-        },
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "cardinal.status",
-        "description": "Query Cardinal SAO autonomous supervisor live status, cgroups v2 state, PSI, and counters.",
+        "description": "Query Cardinal SAO full-spectrum supervisor live status, cgroups v2 state, PSI, and recovery counters.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -66,12 +62,29 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
-        "name": "cardinal.heal_core",
-        "description": "Dispatch core OS recovery via Cardinal SAO (cache/file/unit). Strictly rejects Wine/Proton targets.",
+        "name": "cardinal.heal",
+        "description": (
+            "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Server units, Desktop UI, "
+            "Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "fault_type": {"type": "string", "enum": ["cache", "file", "unit"]},
+                "fault_type": {"type": "string", "enum": ["unit", "file", "cache", "ui", "app", "proton_prefix"]},
+                "target": {"type": "string"},
+                "dry_run": {"type": "boolean", "default": False},
+            },
+            "required": ["fault_type", "target"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cardinal.heal_core",
+        "description": "Backward-compatible alias of cardinal.heal supporting full-spectrum OS, UI, App, and Proton recovery.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fault_type": {"type": "string", "enum": ["unit", "file", "cache", "ui", "app", "proton_prefix"]},
                 "target": {"type": "string"},
                 "dry_run": {"type": "boolean", "default": False},
             },
@@ -140,8 +153,13 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "proton.probe",
+        "description": "Inspect Closure OS Proton runtime capabilities (GE-Proton/UMU/WoW64, /dev/ntsync, DXVK, VKD3D-Proton, isolated prefixes).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "wine.probe",
-        "description": "Read-only inspection of Wine/Proton capabilities (/dev/ntsync, DXVK, VKD3D-Proton). Never alters prefixes.",
+        "description": "Backward-compatible alias of proton.probe.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -161,13 +179,15 @@ class ToolExecutor:
             "system.telemetry": self._system_telemetry,
             "cardinal.status": self._cardinal_status,
             "cardinal.verify_integrity": self._cardinal_verify_integrity,
-            "cardinal.heal_core": self._cardinal_heal_core,
+            "cardinal.heal": self._cardinal_heal,
+            "cardinal.heal_core": self._cardinal_heal,
             "service.control": self._service_control,
             "mode.get": self._mode_get,
             "mode.switch": self._mode_switch,
             "exec.safe_command": self._exec_safe_command,
             "ui.automate": self._ui_automate,
-            "wine.probe": self._wine_probe,
+            "proton.probe": self._proton_probe,
+            "wine.probe": self._proton_probe,
             "server.network_status": self._server_network_status,
         }
 
@@ -237,10 +257,10 @@ class ToolExecutor:
         resp = _query_cardinal({"cmd": "verify_integrity"})
         return {"ok": "error" not in resp, "integrity": resp}
 
-    def _cardinal_heal_core(self, args: Dict[str, Any]) -> Dict[str, Any]:
+    def _cardinal_heal(self, args: Dict[str, Any]) -> Dict[str, Any]:
         if args.get("dry_run"):
             return {"ok": True, "dry_run": True, "planned": {"fault_type": args["fault_type"], "target": args["target"]}}
-        resp = _query_cardinal({"cmd": "heal_core", "fault_type": args["fault_type"], "target": args["target"]})
+        resp = _query_cardinal({"cmd": "heal", "fault_type": args["fault_type"], "target": args["target"]})
         return {"ok": bool(resp.get("succeeded", False)), "recovery": resp}
 
     def _service_control(self, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -269,7 +289,6 @@ class ToolExecutor:
         if dry_run:
             argv.append("--dry-run")
         if not Path(cli).exists():
-            # Fallback to direct module invocation in development/unit-test environments
             argv = ["python3", str(Path(__file__).resolve().parent.parent / "server" / "closure_mode.py"), target_mode, "--json"]
             if dry_run:
                 argv.append("--dry-run")
@@ -329,16 +348,16 @@ class ToolExecutor:
             return {"ok": proc.returncode == 0 and Path(out).exists(), "output_path": out, "stderr": proc.stderr}
         return {"ok": False, "error": f"Unsupported UI action: {action}"}
 
-    def _wine_probe(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        runner = Path("/usr/lib/closure-os/compat/closure_wine_runner.py")
+    def _proton_probe(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        runner = Path("/usr/lib/closure-os/compat/closure_proton_runner.py")
         if not runner.exists():
-            runner = Path(__file__).resolve().parent.parent / "compat" / "closure_wine_runner.py"
+            runner = Path(__file__).resolve().parent.parent / "compat" / "closure_proton_runner.py"
         res = _run_argv(["python3", str(runner), "--probe"], timeout=10)
         try:
             data = json.loads(res["stdout"]) if res["stdout"].strip() else {}
         except Exception:
             data = {"raw": res["stdout"]}
-        return {"ok": res["returncode"] == 0, "wine": data}
+        return {"ok": res["returncode"] == 0, "proton": data}
 
     def _server_network_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
         cc_path = Path("/proc/sys/net/ipv4/tcp_congestion_control")
