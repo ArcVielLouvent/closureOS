@@ -1,0 +1,11 @@
+[Unit]
+Description=Closure OS — Independent Proton Runtime Update Check (Decoupled from OS Updates)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/closure-os/compat/proton_updater.py check
+Environment=PYTHONPATH=/usr/lib/closure-os
+Nice=15
+IOSchedulingClass=idle

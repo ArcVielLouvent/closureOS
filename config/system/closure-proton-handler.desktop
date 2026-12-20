@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Closure OS Integrated Proton Runtime
+Comment=Run Windows executables natively inside Closure OS isolated Proton prefixes
+Exec=/usr/libexec/closure-os/proton-binfmt-exec %f
+Icon=closure-os
+Terminal=false
+NoDisplay=true
+Categories=System;Utility;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
