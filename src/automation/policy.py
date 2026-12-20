@@ -8,11 +8,12 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Optional
 
 DEFAULT_POLICY_PATH = Path(os.environ.get("CLOSURE_AGENT_POLICY", "/etc/closure-os/agent-policy.json"))
 
-SHELL_META_RE = re.compile(r"[;&|`$<>\\n\\r]")
+# Blocks shell separators, subshells, redirections, and newline injection (never normal letters)
+SHELL_META_RE = re.compile(r"[;&|`$<>\n\r]")
 
 WINE_PROTON_TOKENS: FrozenSet[str] = frozenset(
     {
@@ -140,9 +141,9 @@ class PolicyGuardrail:
         if bad_path:
             return PolicyDecision(False, "DENY_PROTECTED_PATH", f"Access to protected path '{bad_path}' is denied.")
 
-        # Hard Wine/Proton non-interference guardrail for any mutating/recovery tool
-        if self.policy.get("wine_proton_write_forbidden", True) and tool_name in ("cardinal.heal_core", "service.control", "exec.safe_command"):
-            if tool_name == "cardinal.heal_core" and self._contains_wine_token(str(arguments.get("target", ""))):
+        # Hard Wine/Proton non-interference guardrail for any recovery target
+        if self.policy.get("wine_proton_write_forbidden", True) and tool_name == "cardinal.heal_core":
+            if self._contains_wine_token(str(arguments.get("target", ""))):
                 return PolicyDecision(
                     False,
                     "DENY_WINE_NON_INTERFERENCE",
@@ -170,7 +171,7 @@ class PolicyGuardrail:
             if not isinstance(args_list, list) or not all(isinstance(a, str) for a in args_list):
                 return PolicyDecision(False, "DENY_INVALID_ARGS", "Command args must be a list of strings.")
             for token in [cmd, *args_list]:
-                if SHELL_META_RE.search(token) or "\n" in token or "\r" in token:
+                if SHELL_META_RE.search(token):
                     return PolicyDecision(False, "DENY_SHELL_INJECTION", f"Rejected shell metacharacter in '{token}'.")
                 if self._contains_forbidden_path(token):
                     return PolicyDecision(False, "DENY_PROTECTED_PATH", f"Protected path referenced in '{token}'.")

@@ -11,7 +11,9 @@ Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requi
      Bluetooth (BlueZ + WirePlumber), Power & Battery (TLP AC <-> BAT switching)
   7. Cardinal SAO live core self-healing + STRICT zero-interference verification on Wine/Proton
   8. Full Stress Test (Cardinal + Desktop UI + Linux + Wine + stress-ng CPU/RAM/IO concurrently)
-  9. Per-phase RAM, CPU, Power, & Storage telemetry report inside the guest OS
+  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Audit Trail
+ 10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall,
+     headless multi-user target -> round-trip back to `desktop`)
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 import wave
 from pathlib import Path
 from typing import Any, Callable, Dict, List
@@ -68,6 +71,20 @@ def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
         return json.loads(s.recv(65536).decode("utf-8"))
 
 
+def query_mcp_unix(payload: Dict[str, Any]) -> Dict[str, Any]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5.0)
+        s.connect("/run/closure-agentd/mcp.sock")
+        s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        return json.loads(buf.decode("utf-8"))
+
+
 def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     ply_dir = Path("/usr/share/plymouth/themes/closure-boot")
     stages = [
@@ -96,17 +113,12 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
     assert auth_bg.exists() and desk_bg.exists() and logo.exists()
     assert auth_bg.read_bytes() != desk_bg.read_bytes(), "Auth background must be distinct from desktop background"
 
-    # Valid credentials must pass
     ok = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "closure"])
     assert ok.returncode == 0, f"Valid auth failed: {ok.stdout} {ok.stderr}"
 
-    # Invalid credentials must fail
     bad = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "wrongpass123"])
     assert bad.returncode != 0, "Invalid password unexpectedly passed authentication!"
 
-    # Launch actual Stage 7 GTK Greeter on X11 display and verify automated unlock flow
-    env = os.environ.copy()
-    env.setdefault("DISPLAY", ":0")
     gui_auth = run_cmd(
         [
             "su", "-", "closure", "-c",
@@ -123,7 +135,6 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
 
 
 def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
-    # Verify official logo across taskbar & hicolor system icons
     logo_paths = [
         Path("/usr/share/closure-os/icons/closure-logo.svg"),
         Path("/usr/share/closure-os/icons/closure-logo-taskbar.svg"),
@@ -134,12 +145,10 @@ def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
     for p in logo_paths:
         assert p.exists(), f"Missing logo asset: {p}"
 
-    # Verify Closure Act I/II/III + Oktordus sprites
     chars = ["closure-act1.png", "closure-act2.png", "closure-act3.png", "oktordus.png"]
     for c in chars:
         assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
 
-    # Wait briefly for LightDM/i3 desktop widgets
     time.sleep(3)
     ps = run_cmd(["ps", "-ef"]).stdout
     ui_procs = {
@@ -158,7 +167,6 @@ def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
 
 
 def test_04_linux_apps_normal_usage() -> Dict[str, Any]:
-    # Verify typical Linux desktop user workflows: file creation, shell, browser binary, terminal, Python
     work = Path("/home/closure/e2e_linux_check.txt")
     res = run_cmd(["su", "-", "closure", "-c", f"echo 'Closure OS Linux App OK' > {work} && cat {work}"])
     assert res.returncode == 0 and "Closure OS Linux App OK" in res.stdout
@@ -174,7 +182,6 @@ def test_05_windows_apps_via_wine() -> Dict[str, Any]:
     assert caps["wine_binary"], "Wine binary missing!"
     assert caps["cardinal_auto_recovery"] is False
 
-    # Execute a real Windows binary (cmd.exe) inside an isolated prefix
     win_run = run_cmd(
         [
             "su", "-", "closure", "-c",
@@ -192,7 +199,6 @@ def test_05_windows_apps_via_wine() -> Dict[str, Any]:
 def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     hw: Dict[str, Any] = {}
 
-    # 1. Wi-Fi (NetworkManager + mac80211_hwsim virtual radio if kernel module present)
     run_cmd(["modprobe", "mac80211_hwsim", "radios=2"])
     nm = run_cmd(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"])
     iw = run_cmd(["iw", "dev"])
@@ -203,7 +209,6 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     }
     assert hw["wifi"]["nm_active"], "NetworkManager is not active"
 
-    # 2. Camera (V4L2 virtual camera via vivid or v4l2loopback)
     run_cmd(["modprobe", "vivid", "n_devs=1"])
     run_cmd(["modprobe", "v4l2loopback"])
     v4l = run_cmd(["v4l2-ctl", "--list-devices"])
@@ -214,7 +219,6 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
         "v4l_output": v4l.stdout.strip()[:200],
     }
 
-    # 3. Speaker & Microphone (PipeWire + ALSA snd-dummy / QEMU HDA loopback test)
     run_cmd(["modprobe", "snd-dummy"])
     wav_path = Path("/tmp/closure_test_tone.wav")
     with wave.open(str(wav_path), "wb") as wf:
@@ -223,7 +227,7 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
         wf.setframerate(48000)
         import math
         frames = bytearray()
-        for i in range(4800):  # 100ms 440Hz sine wave
+        for i in range(4800):
             val = int(16000 * math.sin(2.0 * math.pi * 440.0 * i / 48000.0))
             frames.extend(struct.pack("<h", val))
         wf.writeframes(bytes(frames))
@@ -239,7 +243,6 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     }
     assert hw["audio_speaker_mic"]["pipewire_48k_configured"]
 
-    # 4. Bluetooth (BlueZ + WirePlumber A2DP/HFP + hci_vhci virtual controller)
     run_cmd(["modprobe", "hci_vhci"])
     bt_active = run_cmd(["systemctl", "is-active", "bluetooth"]).stdout.strip()
     wp_bt = Path("/etc/wireplumber/wireplumber.conf.d/51-closure-bluez.conf").read_text()
@@ -250,7 +253,6 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     }
     assert hw["bluetooth"]["a2dp_ldac_hfp_configured"]
 
-    # 5. Power & Battery (TLP AC <-> BAT live profile switching)
     tlp_ac = run_cmd(["tlp", "ac"])
     tlp_bat = run_cmd(["tlp", "bat"])
     tlp_stat = run_cmd(["tlp-stat", "-s"])
@@ -268,12 +270,10 @@ def test_07_cardinal_self_healing_and_wine_non_interference() -> Dict[str, Any]:
     assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
     assert st["policy_locked"]["wine_proton_no_auto_recovery"] is True
 
-    # A) Verify Cardinal strictly REJECTS any auto-recovery request targeting Wine/Proton
     wine_req = query_cardinal({"cmd": "heal_core", "fault_type": "file", "target": "/home/closure/.wine/system.reg"})
     assert wine_req["allowed"] is False, f"Cardinal violated locked Wine non-interference policy: {wine_req}"
     assert wine_req["action"] == "REJECTED_POLICY_WINE_NON_INTERFERENCE"
 
-    # B) Verify Cardinal autonomous CORE OS self-healing restores tampered core canary file
     canary = Path("/etc/closure-os/cardinal-canary.conf")
     original = canary.read_text(encoding="utf-8")
     canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
@@ -294,7 +294,6 @@ def test_07_cardinal_self_healing_and_wine_non_interference() -> Dict[str, Any]:
 
 
 def test_08_full_system_stress_test() -> Dict[str, Any]:
-    """Simultaneous stress: Cardinal SAO + Desktop UI + Wine process + stress-ng (CPU/RAM/IO)."""
     before = sample_guest_resources()
 
     stress_proc = subprocess.Popen(
@@ -327,7 +326,6 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
     wine_out, wine_err = wine_proc.communicate(timeout=45)
     after = sample_guest_resources()
 
-    # Core OS & Cardinal MUST remain healthy after peak stress
     post_cardinal = query_cardinal({"cmd": "status"})
     assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_CORE")
     assert wine_proc.returncode == 0, f"Wine failed during stress test: {wine_out} {wine_err}"
@@ -344,6 +342,122 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
     }
 
 
+def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
+    """Verifies live closure-agentd MCP daemon over UNIX socket + loopback HTTP + guardrail rejections."""
+    svc = run_cmd(["systemctl", "is-active", "closure-agentd.service"]).stdout.strip()
+    assert svc == "active", f"closure-agentd.service is not active (state={svc})"
+
+    # 1. HTTP loopback health endpoint
+    with urllib.request.urlopen("http://127.0.0.1:7878/health", timeout=5) as resp:
+        health = json.loads(resp.read().decode("utf-8"))
+    assert health.get("status") == "ok" and health.get("service") == "closure-agentd"
+
+    # 2. MCP initialize & tools/list over UNIX socket
+    init = query_mcp_unix({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init["result"]["serverInfo"]["name"] == "closure-os-agentd"
+
+    tools = query_mcp_unix({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    tool_names = [t["name"] for t in tools["result"]["tools"]]
+    assert "system.telemetry" in tool_names and "mode.switch" in tool_names
+
+    # 3. Valid tool call: system.telemetry + ui.automate display_info
+    tel = query_mcp_unix({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "system.telemetry", "arguments": {}}})
+    assert tel["result"]["structuredContent"]["ok"] is True
+
+    ui_info = query_mcp_unix({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "ui.automate", "arguments": {"action": "display_info"}}})
+    assert ui_info["result"]["structuredContent"]["ok"] is True
+
+    # 4. Guardrail enforcement: shell injection & Wine recovery MUST be blocked
+    inj = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; rm -rf /"]}},
+    })
+    assert inj["result"]["isError"] is True and inj["result"]["structuredContent"]["blocked"] is True
+
+    wine_blk = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "params": {"name": "cardinal.heal_core", "arguments": {"fault_type": "file", "target": "/home/closure/.wine/user.reg"}},
+    })
+    assert wine_blk["result"]["structuredContent"]["policy_code"] == "DENY_WINE_NON_INTERFERENCE"
+
+    audit_path = Path("/var/log/closure-agentd-audit.jsonl")
+    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 4
+
+    return {
+        "daemon_active": True,
+        "http_loopback_health": health,
+        "tool_count": len(tool_names),
+        "shell_injection_blocked": True,
+        "wine_interference_blocked": True,
+        "audit_entries": len(audit_path.read_text().splitlines()),
+    }
+
+
+def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
+    """Tests live switching into Headless Server OS Mode, validates BBR/SSH/nftables/headless state, and restores Desktop."""
+    ram_desktop = sample_guest_resources()["ram_used_mb"]
+
+    # Switch to Server OS Mode via MCP tool `mode.switch`
+    sw_srv = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+        "params": {"name": "mode.switch", "arguments": {"mode": "server"}},
+    })
+    assert sw_srv["result"]["structuredContent"]["ok"] is True, f"mode.switch server failed: {sw_srv}"
+    time.sleep(2)
+
+    # Verify headless target & lightdm stopped
+    def_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
+    lightdm_st = run_cmd(["systemctl", "is-active", "lightdm.service"]).stdout.strip()
+    assert def_target == "multi-user.target", f"Expected multi-user.target, got {def_target}"
+    assert lightdm_st != "active", f"Expected lightdm stopped in Server Mode, got {lightdm_st}"
+
+    # Verify Server network stack (TCP BBR, fq qdisc, low swappiness=10)
+    cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
+    qdisc = Path("/proc/sys/net/core/default_qdisc").read_text().strip()
+    swappiness = Path("/proc/sys/vm/swappiness").read_text().strip()
+    assert cc == "bbr", f"Expected TCP congestion control 'bbr', got '{cc}'"
+    assert swappiness == "10", f"Expected server vm.swappiness=10, got '{swappiness}'"
+
+    # Verify hardened OpenSSH config syntax & service active
+    sshd_t = run_cmd(["sshd", "-t"])
+    ssh_active = run_cmd(["systemctl", "is-active", "ssh.service"]).stdout.strip()
+    assert sshd_t.returncode == 0, f"sshd -t failed: {sshd_t.stderr}"
+    assert ssh_active == "active", f"ssh.service not active in Server Mode: {ssh_active}"
+
+    # Verify nftables ruleset syntax & live active kernel table
+    nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
+    assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout, f"nftables closure_filter missing: {nft_list.stderr}"
+
+    # Verify Cardinal core integrity remained 100% healthy across mode switch
+    intg = query_cardinal({"cmd": "verify_integrity"})
+    assert intg["healthy"] is True, f"Core integrity failed after server mode switch: {intg}"
+
+    ram_server = sample_guest_resources()["ram_used_mb"]
+
+    # Round-trip back to Desktop Mode cleanly
+    sw_desk = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+        "params": {"name": "mode.switch", "arguments": {"mode": "desktop"}},
+    })
+    assert sw_desk["result"]["structuredContent"]["ok"] is True, f"mode.switch desktop failed: {sw_desk}"
+    desk_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
+    assert desk_target == "graphical.target"
+
+    return {
+        "ram_desktop_mb": ram_desktop,
+        "ram_server_headless_mb": ram_server,
+        "server_default_target": def_target,
+        "lightdm_state_in_server": lightdm_st,
+        "tcp_congestion_control": cc,
+        "default_qdisc": qdisc,
+        "vm_swappiness": swappiness,
+        "sshd_active": ssh_active,
+        "nftables_table_active": True,
+        "cardinal_integrity_healthy": True,
+        "roundtrip_desktop_restored": desk_target == "graphical.target",
+    }
+
+
 def main() -> int:
     tests: List[tuple[str, Callable[[], Dict[str, Any]]]] = [
         ("01_boot_and_plymouth_6_stages", test_01_boot_and_plymouth_6_stages),
@@ -354,6 +468,8 @@ def main() -> int:
         ("06_hardware_wifi_camera_audio_bt_power", test_06_hardware_wifi_camera_audio_bluetooth_power),
         ("07_cardinal_self_healing_and_wine_guard", test_07_cardinal_self_healing_and_wine_non_interference),
         ("08_full_system_stress_test", test_08_full_system_stress_test),
+        ("09_mcp_tool_calling_and_guardrails", test_09_mcp_tool_calling_and_guardrails),
+        ("10_server_os_mode_bbr_ssh_nftables", test_10_server_os_mode_bbr_ssh_nftables),
     ]
 
     report: Dict[str, Any] = {

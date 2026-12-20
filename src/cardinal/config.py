@@ -46,13 +46,14 @@ class CardinalConfig:
         "systemd-udevd.service",
         "NetworkManager.service",
         "tlp.service",
-        "bluetooth.service",
+        "closure-agentd.service",
         "dbus.service",
     )
 
     # Slices managed by Containment Controller
     core_slice: str = "system.slice"
     apps_slice: str = "closure-apps.slice"
+    services_slice: str = "closure-services.slice"
     wine_slice: str = "closure-wine-proton.slice"
 
     # PSI thresholds (avg10 percentage)

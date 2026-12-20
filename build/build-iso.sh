@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Closure OS — Deterministic Hybrid BIOS + UEFI Bootable ISO Builder
 # Builds a complete live/installable Debian-based Closure OS ISO ready for real hardware
-# (Lenovo IdeaPad 330-14AST) and automated QEMU E2E validation in GitHub Actions.
+# (Lenovo IdeaPad 330-14AST), Dual-Profile Server OS mode, MCP Tool Calling, and QEMU E2E CI.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,28 +54,24 @@ mount -t proc proc "${CHROOT_DIR}/proc"
 mount -t sysfs sysfs "${CHROOT_DIR}/sys"
 mount -t tmpfs tmpfs "${CHROOT_DIR}/run"
 
-# Parse package list ignoring comments and blank lines
 mapfile -t PKGS < <(grep -vE '^\s*(#|$)' "${REPO_ROOT}/build/packages.list")
 
 log "Installing curated Closure OS packages inside chroot (${#PKGS[@]} entries)..."
 chroot "${CHROOT_DIR}" /bin/bash -e <<CHROOT_APT
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-# Enable i386 architecture for full Wine WoW64/32-bit compatibility if needed
 dpkg --add-architecture i386 || true
 apt-get update
-# Install core packages; tolerate optional unavailable non-critical packages gracefully
 apt-get install -y --no-install-recommends ${PKGS[*]} || {
     echo "[Closure-ISO] Retrying package install individually for resilience..."
     for p in ${PKGS[*]}; do
         apt-get install -y --no-install-recommends "\$p" || echo "WARN: optional package skipped: \$p"
     done
 }
-# Ensure dxvk if available in repo
 apt-get install -y --no-install-recommends dxvk 2>/dev/null || true
 CHROOT_APT
 
-log "Installing Closure OS branding, 4-group assets, logo, Plymouth 6-stage theme, Cardinal SAO, UI, & configs..."
+log "Installing Closure OS branding, 4-group assets, Plymouth, Cardinal SAO, MCP Agent, Server OS mode, & configs..."
 
 # 1. OS Release & Hostname
 cp "${REPO_ROOT}/os-release/closure-os.conf" "${CHROOT_DIR}/etc/os-release"
@@ -109,9 +105,11 @@ cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.script" "${PLY_DEST}/"
 cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"*.png "${PLY_DEST}/"
 cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-64.png" "${PLY_DEST}/closure-logo-64.png"
 
-# 4. Python Modules (Cardinal SAO, Stage 7 Auth, UI, Compat) & Recovery Helper
-mkdir -p "${CHROOT_DIR}/usr/lib/closure-os"/{cardinal,auth,ui,compat}
+# 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Compat)
+mkdir -p "${CHROOT_DIR}/usr/lib/closure-os"/{cardinal,automation,server,auth,ui,compat}
 cp -a "${REPO_ROOT}/src/cardinal/"*.py "${CHROOT_DIR}/usr/lib/closure-os/cardinal/"
+cp -a "${REPO_ROOT}/src/automation/"*.py "${CHROOT_DIR}/usr/lib/closure-os/automation/"
+cp -a "${REPO_ROOT}/src/server/"*.py "${CHROOT_DIR}/usr/lib/closure-os/server/"
 cp -a "${REPO_ROOT}/src/auth/"*.py "${CHROOT_DIR}/usr/lib/closure-os/auth/"
 cp -a "${REPO_ROOT}/src/ui/"*.py "${CHROOT_DIR}/usr/lib/closure-os/ui/"
 cp -a "${REPO_ROOT}/src/compat/"*.py "${CHROOT_DIR}/usr/lib/closure-os/compat/"
@@ -121,30 +119,68 @@ mkdir -p "${CHROOT_DIR}/usr/libexec/closure-os"
 cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
 chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
 
-# Install bare-metal installer & E2E guest suite inside the image
+# CLI Wrappers (install-closure-os, closure-mode, closure-mcp) & Guest E2E Suite
 mkdir -p "${CHROOT_DIR}/usr/local/bin" "${CHROOT_DIR}/opt/closure-os/tests"
 cp "${REPO_ROOT}/build/install-closure-os.sh" "${CHROOT_DIR}/usr/local/bin/install-closure-os"
 chmod 755 "${CHROOT_DIR}/usr/local/bin/install-closure-os"
+
+cat > "${CHROOT_DIR}/usr/local/bin/closure-mode" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/server/closure_mode.py "$@"
+EOF
+chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-mode"
+
+cat > "${CHROOT_DIR}/usr/local/bin/closure-mcp" <<'EOF'
+#!/usr/bin/env bash
+export PYTHONPATH=/usr/lib/closure-os
+exec /usr/bin/python3 -m automation.mcp_server --transport stdio "$@"
+EOF
+chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-mcp"
+
 cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
 chmod 755 "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
 
 # 5. Systemd Services & cgroups v2 Slices
 cp "${REPO_ROOT}/config/systemd/cardinal-sao.service" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-agentd.service" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-apps.slice" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-services.slice" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-wine-proton.slice" "${CHROOT_DIR}/etc/systemd/system/"
 
-# 6. TLP, PipeWire, WirePlumber BlueZ, zram, sysctl
+# 6. Dual-Profile Templates (Desktop + Server), Automation Policy, TLP, PipeWire, BlueZ, zram, sysctl
+mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,alacritty,profiles,server}
+cp "${REPO_ROOT}/config/automation/policy.json" "${CHROOT_DIR}/etc/closure-os/agent-policy.json"
+
+cp "${REPO_ROOT}/config/system/tlp.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-desktop.conf"
+cp "${REPO_ROOT}/config/system/tlp-server.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-server.conf"
+cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${CHROOT_DIR}/etc/closure-os/profiles/99-closure-desktop-sysctl.conf"
+cp "${REPO_ROOT}/config/system/99-closure-server-sysctl.conf" "${CHROOT_DIR}/etc/closure-os/profiles/99-closure-server-sysctl.conf"
+
+# Default active boot profile: Desktop Workstation
 cp "${REPO_ROOT}/config/system/tlp.conf" "${CHROOT_DIR}/etc/tlp.conf"
+cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${CHROOT_DIR}/etc/sysctl.d/99-closure-sysctl.conf"
+echo '{"mode": "desktop", "target": "graphical.target"}' > "${CHROOT_DIR}/etc/closure-os/active-mode.json"
+
+# Preload tcp_bbr module support so switching to Server Mode activates BBR immediately
+mkdir -p "${CHROOT_DIR}/etc/modules-load.d"
+echo "tcp_bbr" > "${CHROOT_DIR}/etc/modules-load.d/closure-bbr.conf"
+
+# Server Hardening: OpenSSH drop-in & nftables default-deny ruleset
+mkdir -p "${CHROOT_DIR}/etc/ssh/sshd_config.d"
+cp "${REPO_ROOT}/config/server/sshd_config.d/99-closure-hardening.conf" \
+   "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf"
+cp "${REPO_ROOT}/config/server/nftables-closure.conf" \
+   "${CHROOT_DIR}/etc/closure-os/server/nftables-closure.conf"
+cp "${REPO_ROOT}/config/server/nftables-closure.conf" "${CHROOT_DIR}/etc/nftables.conf"
+
 mkdir -p "${CHROOT_DIR}/etc/pipewire/pipewire.conf.d"
 cp "${REPO_ROOT}/config/system/pipewire-closure.conf" "${CHROOT_DIR}/etc/pipewire/pipewire.conf.d/10-closure-audio.conf"
 mkdir -p "${CHROOT_DIR}/etc/wireplumber/wireplumber.conf.d"
 cp "${REPO_ROOT}/config/system/wireplumber-bluetooth.conf" "${CHROOT_DIR}/etc/wireplumber/wireplumber.conf.d/51-closure-bluez.conf"
 mkdir -p "${CHROOT_DIR}/etc/systemd"
 cp "${REPO_ROOT}/config/system/zram-generator.conf" "${CHROOT_DIR}/etc/systemd/zram-generator.conf"
-cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${CHROOT_DIR}/etc/sysctl.d/99-closure-sysctl.conf"
 
 # 7. Desktop UI Configs (i3, Picom, Rofi, Alacritty, LightDM)
-mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,alacritty}
 cp "${REPO_ROOT}/config/i3/config" "${CHROOT_DIR}/etc/closure-os/i3/config"
 cp "${REPO_ROOT}/config/picom/picom.conf" "${CHROOT_DIR}/etc/closure-os/picom/picom.conf"
 cp "${REPO_ROOT}/config/rofi/closure.rasi" "${CHROOT_DIR}/etc/closure-os/rofi/closure.rasi"
@@ -155,23 +191,28 @@ cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${CHROOT_DIR}/etc/lig
 
 # 8. Core Integrity Canary & Golden Backup for Cardinal SAO Self-Healing Verification
 echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf"
-mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os"
+mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d"
 cp -a "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
-cp -a "${CHROOT_DIR}/etc/tlp.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/" 2>/dev/null || {
-    mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc"
-    cp -a "${CHROOT_DIR}/etc/tlp.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/tlp.conf"
-}
+cp -a "${CHROOT_DIR}/etc/closure-os/agent-policy.json" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
+cp -a "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
 
-# 9. Configure Users, Services, Plymouth, Serial Console (for QEMU E2E), & Integrity Manifest
+# 9. Configure Users, Groups, SSH Host Keys, Services, Plymouth, & Integrity Manifest
 chroot "${CHROOT_DIR}" /bin/bash -e <<'CHROOT_CFG'
-# Default user: closure / closure (sudoer)
+groupadd -f sshusers
 if ! id -u closure >/dev/null 2>&1; then
-    useradd -m -s /bin/bash -G sudo,audio,video,netdev,bluetooth,plugdev closure
+    useradd -m -s /bin/bash -G sudo,audio,video,netdev,bluetooth,plugdev,sshusers closure
+else
+    usermod -aG sshusers closure
 fi
 echo "closure:closure" | chpasswd
 echo "root:closure" | chpasswd
 echo "closure ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/closure
 chmod 440 /etc/sudoers.d/closure
+
+# Generate SSH host keys & validate hardened sshd config during build
+mkdir -p /run/sshd
+ssh-keygen -A >/dev/null 2>&1 || true
+sshd -t
 
 # User desktop configs
 mkdir -p /home/closure/.config/i3 /home/closure/.config/alacritty
@@ -179,15 +220,18 @@ cp /etc/closure-os/i3/config /home/closure/.config/i3/config
 cp /etc/closure-os/alacritty/alacritty.toml /home/closure/.config/alacritty/alacritty.toml
 chown -R closure:closure /home/closure
 
-# Enable core systemd services
+# Enable core systemd services (ssh/nftables managed by closure-mode server, agentd always ready on loopback)
 systemctl enable cardinal-sao.service || true
+systemctl enable closure-agentd.service || true
 systemctl enable NetworkManager.service || true
 systemctl enable tlp.service || true
 systemctl enable bluetooth.service || true
 systemctl enable lightdm.service || true
 systemctl enable serial-getty@ttyS0.service || true
+systemctl disable ssh.service || true
+systemctl disable nftables.service || true
 
-# Autologin root on ttyS0 ONLY when booted with closure.e2e=1 (via drop-in check)
+# Serial console autologin for QEMU E2E orchestrator
 mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
 cat > /etc/systemd/system/serial-getty@ttyS0.service.d/e2e-autologin.conf <<'EOF'
 [Service]
@@ -201,20 +245,20 @@ if command -v plymouth-set-default-theme >/dev/null 2>&1; then
 fi
 update-initramfs -u -k all || true
 
-# Generate Cardinal SAO golden core integrity SHA-256 manifest
+# Generate Cardinal SAO golden core integrity SHA-256 manifest (immutable core files only)
 sha256sum \
     /etc/closure-os/cardinal-canary.conf \
-    /etc/tlp.conf \
+    /etc/closure-os/agent-policy.json \
+    /etc/closure-os/profiles/99-closure-desktop-sysctl.conf \
+    /etc/closure-os/profiles/99-closure-server-sysctl.conf \
+    /etc/ssh/sshd_config.d/99-closure-hardening.conf \
     /etc/os-release \
-    /etc/sysctl.d/99-closure-sysctl.conf \
     > /etc/closure-os/core-integrity.sha256
 
-# Clean apt caches to keep ISO lean
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 CHROOT_CFG
 
-# Unmount virtual filesystems before squashing
 cleanup_mounts
 
 log "Copying Linux kernel & initramfs to ISO live directory..."
@@ -227,15 +271,20 @@ log "Compressing root filesystem into SquashFS (zstd)..."
 mksquashfs "${CHROOT_DIR}" "${IMAGE_DIR}/live/filesystem.squashfs" \
     -comp zstd -Xcompression-level 6 -noappend -e boot
 
-# Configure GRUB BIOS + UEFI Bootloader
+# Configure GRUB BIOS + UEFI Bootloader (Workstation + Headless Server Mode)
 cat > "${IMAGE_DIR}/boot/grub/grub.cfg" <<'EOF'
 set default=0
 set timeout=3
 set color_normal=white/black
 set color_highlight=white/red
 
-menuentry "Closure OS 1.0 (PRTS-Crimson) — Live / Install" {
+menuentry "Closure OS 1.0 (PRTS-Crimson) — Workstation Live / Install" {
     linux /live/vmlinuz boot=live components quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    initrd /live/initrd.img
+}
+
+menuentry "Closure OS 1.0 — Headless Server Mode (multi-user.target)" {
+    linux /live/vmlinuz boot=live components systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
     initrd /live/initrd.img
 }
 

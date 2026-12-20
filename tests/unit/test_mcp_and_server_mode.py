@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""
+Closure OS — Unit & Contract Tests for MCP Tool-Calling Automation & Dual-Profile Server OS Mode
+Validates:
+  1. MCP JSON-RPC 2.0 protocol (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`)
+  2. Policy Guardrail enforcement: shell injection rejection, protected path denial, unlisted command/unit denial,
+     hard Wine/Proton non-interference alignment, dry-run mode, and JSONL audit logging
+  3. Server OS configs: TCP BBR + low swappiness sysctl, OpenSSH hardening, nftables default-deny ruleset,
+     Server TLP zero-NIC-sleep config, and `closure-mode` dry-run switching
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from automation.mcp_server import ClosureMCPServer
+from server import closure_mode
+
+
+class TestMCPToolCallingAndGuardrails(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.audit_log = Path(self._tmp.name) / "agent-audit.jsonl"
+        self.server = ClosureMCPServer(
+            policy_path=ROOT / "config" / "automation" / "policy.json",
+            audit_log=self.audit_log,
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_mcp_initialize_and_tools_list(self) -> None:
+        init = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert init is not None
+        self.assertEqual(init["result"]["serverInfo"]["name"], "closure-os-agentd")
+        self.assertEqual(init["result"]["protocolVersion"], "2024-11-05")
+
+        tools_resp = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert tools_resp is not None
+        names = {t["name"] for t in tools_resp["result"]["tools"]}
+        for expected in (
+            "system.telemetry",
+            "cardinal.status",
+            "cardinal.heal_core",
+            "service.control",
+            "mode.switch",
+            "exec.safe_command",
+            "ui.automate",
+            "wine.probe",
+            "server.network_status",
+        ):
+            self.assertIn(expected, names)
+
+    def test_safe_tool_execution_and_audit_log(self) -> None:
+        resp = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-s", "-r"]}},
+            }
+        )
+        assert resp is not None
+        sc = resp["result"]["structuredContent"]
+        self.assertTrue(sc["ok"], f"Safe uname command failed: {sc}")
+        self.assertIn("Linux", sc["stdout"])
+        self.assertTrue(self.audit_log.exists())
+        records = [json.loads(line) for line in self.audit_log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(records[-1]["decision"], "ALLOW")
+
+    def test_guardrail_blocks_shell_injection_and_protected_paths(self) -> None:
+        inj = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; id"]}},
+            }
+        )
+        assert inj is not None
+        self.assertTrue(inj["result"]["isError"])
+        self.assertEqual(inj["result"]["structuredContent"]["policy_code"], "DENY_SHELL_INJECTION")
+
+        shadow = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "exec.safe_command", "arguments": {"command": "ps", "args": ["/etc/shadow"]}},
+            }
+        )
+        assert shadow is not None
+        self.assertEqual(shadow["result"]["structuredContent"]["policy_code"], "DENY_PROTECTED_PATH")
+
+        unlisted = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "exec.safe_command", "arguments": {"command": "bash", "args": ["-c", "whoami"]}},
+            }
+        )
+        assert unlisted is not None
+        self.assertEqual(unlisted["result"]["structuredContent"]["policy_code"], "DENY_COMMAND_NOT_ALLOWED")
+
+    def test_guardrail_blocks_wine_proton_recovery(self) -> None:
+        resp = self.server.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "cardinal.heal_core",
+                    "arguments": {"fault_type": "file", "target": "/home/closure/.wine/drive_c/test.dll"},
+                },
+            }
+        )
+        assert resp is not None
+        self.assertTrue(resp["result"]["isError"])
+        self.assertEqual(resp["result"]["structuredContent"]["policy_code"], "DENY_WINE_NON_INTERFERENCE")
+
+    def test_resources_list_and_read(self) -> None:
+        res_list = self.server.handle_jsonrpc({"jsonrpc": "2.0", "id": 8, "method": "resources/list", "params": {}})
+        assert res_list is not None
+        uris = {r["uri"] for r in res_list["result"]["resources"]}
+        self.assertIn("closure://telemetry", uris)
+        self.assertIn("closure://policy", uris)
+        self.assertIn("closure://mode", uris)
+
+        pol = self.server.handle_jsonrpc(
+            {"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": "closure://policy"}}
+        )
+        assert pol is not None
+        parsed = json.loads(pol["result"]["contents"][0]["text"])
+        self.assertTrue(parsed["bind_loopback_only"])
+        self.assertTrue(parsed["wine_proton_write_forbidden"])
+
+
+class TestServerOSDualProfileConfigs(unittest.TestCase):
+    def test_server_sysctl_bbr_and_tuning(self) -> None:
+        sysctl = (ROOT / "config" / "system" / "99-closure-server-sysctl.conf").read_text(encoding="utf-8")
+        for line in (
+            "net.core.default_qdisc = fq",
+            "net.ipv4.tcp_congestion_control = bbr",
+            "net.core.somaxconn = 4096",
+            "fs.file-max = 2097152",
+            "vm.swappiness = 10",
+            "net.ipv4.tcp_syncookies = 1",
+        ):
+            self.assertIn(line, sysctl)
+
+    def test_openssh_hardening_dropin(self) -> None:
+        ssh = (ROOT / "config" / "server" / "sshd_config.d" / "99-closure-hardening.conf").read_text(encoding="utf-8")
+        for line in (
+            "PermitRootLogin no",
+            "PasswordAuthentication no",
+            "PubkeyAuthentication yes",
+            "X11Forwarding no",
+            "MaxAuthTries 3",
+            "AllowGroups sshusers sudo",
+        ):
+            self.assertIn(line, ssh)
+
+    def test_nftables_default_deny_firewall(self) -> None:
+        nft = (ROOT / "config" / "server" / "nftables-closure.conf").read_text(encoding="utf-8")
+        for token in (
+            "table inet closure_filter",
+            "policy drop;",
+            'iifname "lo" accept',
+            "ct state established,related accept",
+            "tcp dport 22",
+            "tcp dport 7878 drop",
+        ):
+            self.assertIn(token, nft)
+
+    def test_server_tlp_disables_nic_and_usb_sleep(self) -> None:
+        tlp = (ROOT / "config" / "system" / "tlp-server.conf").read_text(encoding="utf-8")
+        for line in (
+            "USB_AUTOSUSPEND=0",
+            "WIFI_PWR_ON_AC=off",
+            "WIFI_PWR_ON_BAT=off",
+            "PCIE_ASPM_ON_AC=performance",
+        ):
+            self.assertIn(line, tlp)
+
+    def test_closure_mode_dry_run_server_and_desktop(self) -> None:
+        srv = closure_mode.switch_to_server(dry_run=True)
+        self.assertTrue(srv["ok"])
+        self.assertEqual(srv["mode"], "server")
+        self.assertEqual(srv["target"], "multi-user.target")
+        step_names = {s["step"] for s in srv["steps"]}
+        self.assertTrue({"load_tcp_bbr", "apply_sysctl", "stop_lightdm", "validate_nftables", "validate_sshd"} <= step_names)
+
+        desk = closure_mode.switch_to_desktop(dry_run=True)
+        self.assertTrue(desk["ok"])
+        self.assertEqual(desk["mode"], "desktop")
+        self.assertEqual(desk["target"], "graphical.target")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

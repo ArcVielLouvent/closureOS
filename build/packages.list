@@ -1,5 +1,6 @@
 # Closure OS — Curated Minimal Debian Package Manifest
 # Zero bloatware (no snapd, no telemetry, no heavy DE daemons)
+# Dual-Profile Workstation + Hardened Server OS + MCP Tool-Calling Automation
 
 # Core Kernel, Live Boot, & Firmware
 linux-image-amd64
@@ -32,6 +33,7 @@ xorg
 xserver-xorg-video-all
 xserver-xorg-input-all
 x11-xserver-utils
+xvfb
 xdotool
 scrot
 
@@ -48,7 +50,7 @@ fonts-dejavu-core
 adwaita-icon-theme
 hicolor-icon-theme
 
-# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, Dock, HUD, Auth, Companion, Hub)
+# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, Dock, HUD, Auth, Companion, Hub)
 python3
 python3-gi
 python3-gi-cairo
@@ -75,6 +77,13 @@ tlp
 tlp-rdw
 acpi
 v4l-utils
+
+# Dual-Profile Server OS Stack (Hardened SSH, nftables Firewall, Fail2ban, Networking Tools)
+openssh-server
+nftables
+fail2ban
+iproute2
+unattended-upgrades
 
 # Windows Compatibility Layer (Wine + Vulkan/Mesa RADV)
 wine

@@ -1,0 +1,10 @@
+[Unit]
+Description=Closure OS Server Workloads Slice (cgroups v2 Managed & Cardinal-Observed)
+Before=slices.target
+
+[Slice]
+CPUWeight=140
+MemoryLow=256M
+MemoryHigh=6500M
+MemoryMax=7400M
+IOWeight=120
