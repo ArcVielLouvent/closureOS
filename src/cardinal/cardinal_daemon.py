@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """
 Cardinal SAO Main Event-Driven Daemon for Closure OS.
-Runs passively under systemd, exposes a lightweight UNIX socket JSON API for Closure HUD & Companion,
-and enforces autonomous core OS self-healing with zero Wine/Proton runtime interference.
+Provides full-spectrum autonomous self-healing across the ENTIRE OS:
+  - Core OS units, files, & kernel PSI containment
+  - Server OS units (SSH, nftables, fail2ban)
+  - Desktop UI widgets (Dock, HUD, Companion, Picom)
+  - Native Linux applications (with unsaved-data whitelist protection)
+  - Proton isolated prefixes (stale lock/shader cache cleanup & isolated wineserver recovery)
 """
 
 from __future__ import annotations
@@ -13,10 +17,15 @@ import os
 import signal
 import sys
 import time
-from pathlib import Path
 from typing import Any, Dict, List
 
-from .config import CardinalConfig, WINE_PROTON_NO_AUTO_RECOVERY
+from .config import (
+    APP_LAYER_SELF_HEALING,
+    CardinalConfig,
+    FULL_SPECTRUM_SELF_HEALING,
+    PROTON_PREFIX_SELF_HEALING,
+    UI_LAYER_SELF_HEALING,
+)
 from .containment_controller import ContainmentController
 from .integrity_checker import IntegrityChecker
 from .recovery_dispatcher import RecoveryDispatcher
@@ -38,8 +47,8 @@ class CardinalDaemon:
 
     def _record_event(self, payload: Dict[str, Any]) -> None:
         self.recent_events.append({"ts": round(time.time(), 2), **payload})
-        if len(self.recent_events) > 50:
-            self.recent_events = self.recent_events[-50:]
+        if len(self.recent_events) > 60:
+            self.recent_events = self.recent_events[-60:]
 
     def snapshot_state(self) -> Dict[str, Any]:
         psi = self.observer.read_psi()
@@ -47,9 +56,14 @@ class CardinalDaemon:
             "service": "cardinal-sao",
             "status": self.status,
             "uptime_sec": round(time.time() - self.started_at, 1),
-            "policy_locked": {
+            "policy": {
+                "full_spectrum_self_healing": FULL_SPECTRUM_SELF_HEALING,
                 "core_os_self_healing": True,
-                "wine_proton_no_auto_recovery": WINE_PROTON_NO_AUTO_RECOVERY,
+                "server_service_self_healing": True,
+                "desktop_ui_self_healing": UI_LAYER_SELF_HEALING,
+                "linux_app_self_healing": APP_LAYER_SELF_HEALING,
+                "proton_prefix_self_healing": PROTON_PREFIX_SELF_HEALING,
+                "unsaved_data_whitelist_enabled": True,
             },
             "cgroup_v2": self.containment.is_cgroup_v2_active(),
             "psi": {
@@ -60,8 +74,12 @@ class CardinalDaemon:
                 "io_some_avg10": psi.io_some_avg10,
             },
             "counters": {
-                "core_recoveries": self.recovery.recovery_count,
-                "blocked_wine_recovery_attempts": self.recovery.blocked_wine_attempts,
+                "total_recoveries": self.recovery.total_recoveries,
+                "core_recoveries": self.recovery.core_recoveries,
+                "ui_recoveries": self.recovery.ui_recoveries,
+                "app_recoveries": self.recovery.app_recoveries,
+                "proton_recoveries": self.recovery.proton_recoveries,
+                "protected_whitelist_skips": self.recovery.protected_whitelist_skips,
             },
             "recent_events": self.recent_events[-10:],
         }
@@ -77,27 +95,59 @@ class CardinalDaemon:
 
     async def _handle_event(self, ev: AnomalyEvent) -> None:
         self._record_event(ev.to_dict())
-        if ev.classification == "CORE_OS":
-            self.status = "RECOVERING_CORE"
-            res = await self.recovery.dispatch_core_recovery("unit", ev.target)
+        if ev.classification in ("CORE_OS", "SERVER_SERVICE"):
+            self.status = "RECOVERING_SYSTEM"
+            res = await self.recovery.dispatch_recovery("unit", ev.target)
             self._record_event({"action": res.action, "target": res.target, "succeeded": res.succeeded})
             self.status = "NOMINAL" if res.succeeded else "DEGRADED"
-        elif ev.classification == "APP_LAYER":
+
+        elif ev.classification == "DESKTOP_UI":
+            self.status = "RECOVERING_UI"
+            res = await self.recovery.dispatch_recovery("ui", ev.target)
+            self._record_event({"action": res.action, "target": res.target, "succeeded": res.succeeded})
+            self.status = "NOMINAL"
+
+        elif ev.classification == "PROTON_APP":
+            self.status = "RECOVERING_PROTON"
             action = self.containment.apply_psi_containment(
-                self.observer.read_psi().mem_some_avg10,
-                is_wine_event=ev.is_wine_proton,
+                self.observer.read_psi().mem_some_avg10, is_proton_event=True
             )
-            self._record_event({"containment": action.action, "slice": action.slice_name, "reason": action.reason})
+            prefix_target = str(self.cfg.proton_prefix_root / "default")
+            res = await self.recovery.dispatch_recovery("proton_prefix", prefix_target)
+            self._record_event(
+                {
+                    "containment": action.action,
+                    "action": res.action,
+                    "target": res.target,
+                    "succeeded": res.succeeded,
+                }
+            )
+            self.status = "NOMINAL"
+
+        elif ev.classification == "LINUX_APP":
+            action = self.containment.apply_psi_containment(
+                self.observer.read_psi().mem_some_avg10, is_proton_event=False
+            )
+            res = await self.recovery.dispatch_recovery("app", ev.target)
+            self._record_event(
+                {
+                    "containment": action.action,
+                    "action": res.action,
+                    "target": res.target,
+                    "succeeded": res.succeeded,
+                }
+            )
+
         self._persist_state()
 
     async def _psi_and_unit_loop(self) -> None:
         while self._running:
             psi = self.observer.read_psi()
             if psi.available and psi.mem_some_avg10 >= self.cfg.psi_memory_critical:
-                action = self.containment.apply_psi_containment(psi.mem_some_avg10, is_wine_event=False)
+                action = self.containment.apply_psi_containment(psi.mem_some_avg10, is_proton_event=False)
                 self._record_event({"containment": action.action, "mem_psi": psi.mem_some_avg10})
 
-            for anomaly in self.observer.check_core_units():
+            for anomaly in self.observer.check_monitored_units():
                 await self.event_queue.put(anomaly)
 
             self._persist_state()
@@ -108,7 +158,7 @@ class CardinalDaemon:
             report = self.integrity.verify()
             if not report.healthy:
                 for path in report.corrupted + report.missing:
-                    res = await self.recovery.dispatch_core_recovery("file", path)
+                    res = await self.recovery.dispatch_recovery("file", path)
                     self._record_event({"integrity_heal": path, "succeeded": res.succeeded})
             await asyncio.sleep(self.cfg.integrity_interval_sec)
 
@@ -124,10 +174,13 @@ class CardinalDaemon:
             cmd = req.get("cmd", "status")
             if cmd == "status":
                 resp = self.snapshot_state()
-            elif cmd == "heal_core":
-                target = str(req.get("target", "cache"))
-                res = await self.recovery.dispatch_core_recovery(str(req.get("fault_type", "cache")), target)
+            elif cmd in ("heal", "heal_core"):
+                fault_type = str(req.get("fault_type", "cache"))
+                target = str(req.get("target", "core"))
+                res = await self.recovery.dispatch_recovery(fault_type, target)
                 resp = {
+                    "fault_type": res.fault_type,
+                    "target": res.target,
                     "allowed": res.allowed,
                     "succeeded": res.succeeded,
                     "action": res.action,

@@ -1,4 +1,4 @@
-"""Event-driven State Observer for kernel PSI, systemd core units, and journald anomalies."""
+"""Event-driven State Observer for kernel PSI, core/server systemd units, Desktop UI, Linux apps, and Proton runtimes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .config import CardinalConfig, is_wine_proton_target
+from .config import CardinalConfig, is_proton_target, is_unsaved_data_protected
 
 
 @dataclass
@@ -24,11 +24,12 @@ class PsiMetrics:
 @dataclass
 class AnomalyEvent:
     source: str
-    classification: str  # "CORE_OS" | "APP_LAYER"
+    classification: str  # "CORE_OS" | "SERVER_SERVICE" | "DESKTOP_UI" | "PROTON_APP" | "LINUX_APP"
     severity: str        # "WARN" | "CRITICAL"
     target: str
     detail: str
-    is_wine_proton: bool = False
+    is_proton: bool = False
+    unsaved_data_protected: bool = False
 
     def to_dict(self) -> Dict[str, object]:
         return asdict(self)
@@ -57,7 +58,7 @@ def _parse_psi_file(path: Path) -> Dict[str, float]:
 
 
 class StateObserver:
-    """Passively observes kernel PSI, core systemd units, and system logs without blocking syscalls."""
+    """Passively observes kernel PSI, core/server units, Desktop UI, Linux apps, and Proton runtimes."""
 
     def __init__(self, cfg: CardinalConfig) -> None:
         self.cfg = cfg
@@ -77,74 +78,122 @@ class StateObserver:
             available=True,
         )
 
-    def check_core_units(self) -> List[AnomalyEvent]:
+    def check_monitored_units(self) -> List[AnomalyEvent]:
         anomalies: List[AnomalyEvent] = []
+        # 1. Always verify core units
         for unit in self.cfg.core_units:
-            try:
-                res = subprocess.run(
-                    ["systemctl", "is-active", unit],
-                    capture_output=True,
-                    text=True,
-                    timeout=3,
-                )
-                status = res.stdout.strip()
-                if status in ("failed", "inactive"):
-                    # Only flag units that exist on this installation
-                    exists = subprocess.run(
-                        ["systemctl", "status", unit],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                    )
-                    if "could not be found" not in exists.stderr.lower() and exists.returncode != 4:
-                        anomalies.append(
-                            AnomalyEvent(
-                                source="systemd",
-                                classification="CORE_OS",
-                                severity="CRITICAL",
-                                target=unit,
-                                detail=f"Core systemd unit reported state={status}",
-                                is_wine_proton=False,
-                            )
-                        )
-            except Exception:
-                continue
+            ev = self._probe_unit(unit, classification="CORE_OS", only_if_enabled=False)
+            if ev:
+                anomalies.append(ev)
+
+        # 2. Verify server units whenever they are enabled or in failed state
+        for unit in self.cfg.server_units:
+            ev = self._probe_unit(unit, classification="SERVER_SERVICE", only_if_enabled=True)
+            if ev:
+                anomalies.append(ev)
         return anomalies
+
+    def _probe_unit(self, unit: str, classification: str, only_if_enabled: bool) -> Optional[AnomalyEvent]:
+        try:
+            res = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=3)
+            status = res.stdout.strip()
+            if status == "failed":
+                return AnomalyEvent(
+                    source="systemd",
+                    classification=classification,
+                    severity="CRITICAL",
+                    target=unit,
+                    detail=f"Unit {unit} entered failed state",
+                )
+            if status == "inactive" and not only_if_enabled:
+                exists = subprocess.run(["systemctl", "status", unit], capture_output=True, text=True, timeout=3)
+                if "could not be found" not in exists.stderr.lower() and exists.returncode != 4:
+                    return AnomalyEvent(
+                        source="systemd",
+                        classification=classification,
+                        severity="CRITICAL",
+                        target=unit,
+                        detail=f"Core unit {unit} reported state={status}",
+                    )
+        except Exception:
+            pass
+        return None
 
     def classify_log_line(self, unit_or_comm: str, message: str) -> Optional[AnomalyEvent]:
         low_msg = message.lower()
         target = unit_or_comm or "unknown"
-        is_wine = is_wine_proton_target(target) or is_wine_proton_target(message)
+        is_proton = is_proton_target(target) or is_proton_target(message)
+        protected = is_unsaved_data_protected(target)
 
-        # Kernel / OOM / Crash signatures
-        if any(k in low_msg for k in ("out of memory", "oom-killer", "segfault", "core dumped", "killed process")):
-            if is_wine:
-                return AnomalyEvent(
-                    source="journald",
-                    classification="APP_LAYER",
-                    severity="WARN",
-                    target=target,
-                    detail=message[:240],
-                    is_wine_proton=True,
-                )
-            if target in self.cfg.core_units or target.startswith("systemd-"):
-                return AnomalyEvent(
-                    source="journald",
-                    classification="CORE_OS",
-                    severity="CRITICAL",
-                    target=target,
-                    detail=message[:240],
-                    is_wine_proton=False,
-                )
+        crash_markers = (
+            "out of memory",
+            "oom-killer",
+            "segfault",
+            "core dumped",
+            "killed process",
+            "unhandled exception",
+            "hung task",
+            "wineserver: error",
+            "dxvk: err",
+            "vkd3d: err",
+            "failed with result",
+        )
+        if not any(k in low_msg for k in crash_markers):
+            return None
+
+        if is_proton:
             return AnomalyEvent(
                 source="journald",
-                classification="APP_LAYER",
-                severity="WARN",
+                classification="PROTON_APP",
+                severity="CRITICAL",
                 target=target,
                 detail=message[:240],
-                is_wine_proton=False,
+                is_proton=True,
+                unsaved_data_protected=False,
             )
-        return None
+
+        if any(ui in target or ui in message for ui in self.cfg.desktop_ui_components):
+            return AnomalyEvent(
+                source="journald",
+                classification="DESKTOP_UI",
+                severity="CRITICAL",
+                target=target,
+                detail=message[:240],
+                is_proton=False,
+                unsaved_data_protected=False,
+            )
+
+        if target in self.cfg.server_units:
+            return AnomalyEvent(
+                source="journald",
+                classification="SERVER_SERVICE",
+                severity="CRITICAL",
+                target=target,
+                detail=message[:240],
+                is_proton=False,
+                unsaved_data_protected=False,
+            )
+
+        if target in self.cfg.core_units or target.startswith("systemd-"):
+            return AnomalyEvent(
+                source="journald",
+                classification="CORE_OS",
+                severity="CRITICAL",
+                target=target,
+                detail=message[:240],
+                is_proton=False,
+                unsaved_data_protected=False,
+            )
+
+        return AnomalyEvent(
+            source="journald",
+            classification="LINUX_APP",
+            severity="WARN",
+            target=target,
+            detail=message[:240],
+            is_proton=False,
+            unsaved_data_protected=protected,
+        )
 
     async def stream_journal_events(self, queue: "asyncio.Queue[AnomalyEvent]") -> None:
         """Asynchronously tails journald JSON output with zero busy-wait CPU load."""

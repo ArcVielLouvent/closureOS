@@ -1,4 +1,4 @@
-"""Core OS file & configuration integrity checker (excludes Wine/Proton and user workspaces)."""
+"""Core OS file & configuration integrity checker."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List
 
-from .config import CardinalConfig, is_wine_proton_target
+from .config import CardinalConfig
 
 
 @dataclass
@@ -38,8 +38,6 @@ class IntegrityChecker:
     def build_manifest(self, paths: List[Path]) -> Dict[str, str]:
         manifest: Dict[str, str] = {}
         for p in paths:
-            if is_wine_proton_target(str(p)):
-                continue
             if p.exists() and p.is_file():
                 manifest[str(p)] = sha256_file(p)
         self.cfg.integrity_manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -63,8 +61,6 @@ class IntegrityChecker:
             if len(parts) != 2:
                 continue
             expected, raw_path = parts[0], parts[1].strip()
-            if is_wine_proton_target(raw_path):
-                continue
             p = Path(raw_path)
             checked += 1
             if not p.exists():

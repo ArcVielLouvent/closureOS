@@ -1,10 +1,8 @@
-"""cgroups v2 Containment Controller — protects system.slice without interfering in Wine/Proton internals."""
+"""cgroups v2 Containment Controller — shields system.slice while balancing Server, Linux Apps, and Proton slices."""
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict
 
 from .config import CardinalConfig
@@ -20,11 +18,11 @@ class ContainmentAction:
 
 class ContainmentController:
     """
-    Manages unified cgroups v2 hierarchies:
-      - Protects system.slice (guaranteed CPUWeight & MemoryLow) so OS UI & Cardinal stay stutter-free.
-      - Bounds closure-apps.slice during high PSI memory/CPU pressure.
-      - Passively bounds closure-wine-proton.slice resource ceiling ONLY to shield main OS stability,
-        never modifying or restarting Wine/Proton prefixes or runtime files.
+    Manages unified cgroups v2 hierarchies across the entire OS:
+      - system.slice: guaranteed priority for kernel/UI/Cardinal responsiveness
+      - closure-services.slice: protected priority for Server Mode workloads
+      - closure-apps.slice: dynamic CPUWeight throttling for background Linux apps during PSI spikes
+      - closure-proton.slice: isolated containment for Proton prefixes during runaway loops or crashes
     """
 
     def __init__(self, cfg: CardinalConfig) -> None:
@@ -40,34 +38,29 @@ class ContainmentController:
         try:
             target.write_text(f"{value}\n", encoding="utf-8")
             return True
-        except PermissionError:
-            return False
-        except OSError:
+        except (PermissionError, OSError):
             return False
 
     def enforce_baseline_protection(self) -> Dict[str, bool]:
-        """Applies baseline cgroups v2 slice protection for Lenovo IdeaPad 330-14AST (8GB RAM)."""
-        results: Dict[str, bool] = {}
+        """Applies baseline cgroups v2 slice protection tuned for 8GB DDR4 multitasking & Server Mode."""
         if not self.is_cgroup_v2_active():
             return {"cgroup_v2": False}
-        results["cgroup_v2"] = True
-        results["core_cpu_weight"] = self._write_cgroup(self.cfg.core_slice, "cpu.weight", "200")
-        results["apps_cpu_weight"] = self._write_cgroup(self.cfg.apps_slice, "cpu.weight", "100")
-        results["wine_cpu_weight"] = self._write_cgroup(self.cfg.wine_slice, "cpu.weight", "90")
-        return results
+        return {
+            "cgroup_v2": True,
+            "core_cpu_weight": self._write_cgroup(self.cfg.core_slice, "cpu.weight", "200"),
+            "services_cpu_weight": self._write_cgroup(self.cfg.services_slice, "cpu.weight", "140"),
+            "apps_cpu_weight": self._write_cgroup(self.cfg.apps_slice, "cpu.weight", "100"),
+            "proton_cpu_weight": self._write_cgroup(self.cfg.proton_slice, "cpu.weight", "90"),
+        }
 
-    def apply_psi_containment(self, mem_some_avg10: float, is_wine_event: bool = False) -> ContainmentAction:
-        """
-        Throttles runaway user slice pressure passively without killing or altering Wine/Proton prefixes.
-        """
-        if is_wine_event:
-            # Passive containment boundary only — never touch prefix or kill/restart Wine runtime
-            applied = self._write_cgroup(self.cfg.wine_slice, "cpu.weight", "60")
+    def apply_psi_containment(self, mem_some_avg10: float, is_proton_event: bool = False) -> ContainmentAction:
+        if is_proton_event:
+            applied = self._write_cgroup(self.cfg.proton_slice, "cpu.weight", "55")
             return ContainmentAction(
-                slice_name=self.cfg.wine_slice,
-                action="PASSIVE_CGROUP_BOUNDARY",
+                slice_name=self.cfg.proton_slice,
+                action="ISOLATE_PROTON_SLICE",
                 applied=applied,
-                reason="Isolated Wine/Proton slice ceiling to protect core OS (zero runtime modification)",
+                reason="Isolated Proton slice ceiling while Cardinal performs prefix self-healing",
             )
 
         if mem_some_avg10 >= self.cfg.psi_memory_critical:
