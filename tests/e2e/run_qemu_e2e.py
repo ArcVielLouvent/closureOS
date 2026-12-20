@@ -7,7 +7,7 @@ Boots the actual built Closure OS ISO inside QEMU with virtual hardware:
 Lifecycle validated end-to-end:
   1. Power On & Syslinux/GRUB -> linux-zen Kernel -> Plymouth 6-stage boot (captures boot screenshot)
   2. Reaches systemd + firstboot-init + LightDM/i3 + Stage 7 Auth & Desktop UI (captures UI screenshots)
-  3. Performs echo-safe serial shell handshake (`CLOSURE_SHELL_READY`) and runs
+  3. Performs OSC-3008 & echo-safe serial shell handshake (`CLOSURE_SHELL_READY`) and runs
      `/opt/closure-os/tests/guest_e2e_suite.py` INSIDE Closure OS over serial console
   4. Streams live `[CLOSURE-E2E]` progress, captures screenshots, & extracts full guest E2E JSON report
   5. Issues clean shutdown (`sync; systemctl poweroff`), continuously drains serial log, and verifies
@@ -27,6 +27,18 @@ import sys
 import time
 from pathlib import Path
 from typing import Optional
+
+# Strip ANSI CSI, systemd 257+ OSC 3008 shell integration (\x1b]3008;...\x1b\\), and single ESC codes
+_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ESC_RE = re.compile(r"\x1b[@-Z\\-_]")
+
+
+def strip_terminal_escapes(text: str) -> str:
+    text = _OSC_RE.sub("", text)
+    text = _CSI_RE.sub("", text)
+    text = _ESC_RE.sub("", text)
+    return text.replace("\r", "")
 
 
 class QmpClient:
@@ -100,7 +112,7 @@ class QmpClient:
 
 
 def _stream_progress_lines(text: str, line_buf: list[str]) -> None:
-    """Echoes key guest E2E progress lines to CI stdout in real time."""
+    """Echoes key guest E2E progress lines (stripped of OSC/ANSI codes) to CI stdout in real time."""
     combined = line_buf[0] + text
     lines = combined.splitlines(keepends=True)
     if lines and not lines[-1].endswith(("\n", "\r")):
@@ -108,8 +120,8 @@ def _stream_progress_lines(text: str, line_buf: list[str]) -> None:
     else:
         line_buf[0] = ""
     for ln in lines:
-        s = ln.strip()
-        if s.startswith("[CLOSURE-E2E]") or s.startswith("CLOSURE_E2E_DONE_RC="):
+        s = strip_terminal_escapes(ln).strip()
+        if "[CLOSURE-E2E]" in s or "CLOSURE_E2E_DONE_RC=" in s:
             print(f"  {s}", flush=True)
 
 
@@ -144,7 +156,7 @@ def wait_for_serial_regex(
     mid_callback=None,
     mid_delay_s: float = 0.0,
 ) -> tuple[Optional[re.Match[str]], str]:
-    """Waits until regex matches captured serial output, continuously draining & logging."""
+    """Waits until regex matches ANSI/OSC-stripped serial output, continuously draining & logging."""
     start = time.time()
     deadline = start + timeout_s
     captured = ""
@@ -166,7 +178,7 @@ def wait_for_serial_regex(
             log_file.write(text)
             log_file.flush()
             _stream_progress_lines(text, line_buf)
-            m = pattern.search(captured)
+            m = pattern.search(strip_terminal_escapes(captured))
             if m:
                 return m, captured
     return None, captured
@@ -236,16 +248,16 @@ def main() -> int:
             qmp.screendump(shots_dir / "01_boot.ppm", shots_dir / "01_boot_plymouth.png")
 
             print("[QEMU-E2E] Waiting for Closure OS root shell prompt on ttyS0...", flush=True)
-            boot_re = re.compile(r"(root@closure-os|closure-os login:)")
+            boot_re = re.compile(r"root@closure-os")
             m_boot, _ = wait_for_serial_regex(ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf)
             if not m_boot:
                 qmp.screendump(shots_dir / "timeout_state.ppm", shots_dir / "timeout_state.png")
                 raise RuntimeError("Closure OS did not reach root console prompt within boot timeout!")
 
-            # Echo-safe handshake: echoed command has quotes ("") so regex matches ONLY real shell output
-            drain_serial(ser, 2.0, slog, line_buf)
+            # Echo-safe & OSC-3008-safe handshake: echoed command has quotes ("") so literal CLOSURE_SHELL_READY only appears in real output
+            drain_serial(ser, 1.5, slog, line_buf)
             ser.sendall(b"\nexport TERM=xterm\necho CLOSURE_SHELL_\"\"READY\n")
-            ready_re = re.compile(r"(?m)^CLOSURE_SHELL_READY\r?$")
+            ready_re = re.compile(r"CLOSURE_SHELL_READY")
             m_ready, _ = wait_for_serial_regex(ser, ready_re, timeout_s=30.0, log_file=slog, line_buf=line_buf)
             if not m_ready:
                 raise RuntimeError("Serial root shell did not acknowledge CLOSURE_SHELL_READY handshake!")
@@ -273,13 +285,12 @@ def main() -> int:
             e2e_rc = int(m_done.group(1))
             print(f"[QEMU-E2E] In-guest E2E suite finished with rc={e2e_rc}.", flush=True)
 
+            clean_out = strip_terminal_escapes(out_buf)
             begin_tag = "===CLOSURE_E2E_JSON_BEGIN==="
             end_tag = "===CLOSURE_E2E_JSON_END==="
             guest_report = {}
-            if begin_tag in out_buf and end_tag in out_buf:
-                raw_json = out_buf.split(begin_tag, 1)[1].split(end_tag, 1)[0].strip()
-                # Strip any carriage returns inserted by serial PTY
-                raw_json = raw_json.replace("\r", "")
+            if begin_tag in clean_out and end_tag in clean_out:
+                raw_json = clean_out.split(begin_tag, 1)[1].split(end_tag, 1)[0].strip()
                 guest_report = json.loads(raw_json)
                 (art_dir / "guest_e2e_report.json").write_text(json.dumps(guest_report, indent=2), encoding="utf-8")
             else:
@@ -317,7 +328,6 @@ def main() -> int:
                 return 1
             return 0
     except Exception:
-        # Print tail of serial console log so CI immediately surfaces root cause
         if serial_log_path.exists():
             tail = serial_log_path.read_text(encoding="utf-8", errors="ignore").splitlines()[-60:]
             print("\n--- SERIAL CONSOLE TAIL (last 60 lines) ---", flush=True)
@@ -332,6 +342,9 @@ def main() -> int:
         if qemu_proc.poll() is None:
             qemu_proc.kill()
         qemu_host_log.close()
+        # Remove UNIX domain sockets so upload-artifact zips cleanly with zero ENTRYNOTSUPPORTED warnings
+        for sp in (qmp_sock, serial_sock_path):
+            sp.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
