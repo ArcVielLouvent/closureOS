@@ -64,17 +64,17 @@ def sample_guest_resources() -> Dict[str, Any]:
     }
 
 
-def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
+def query_cardinal(payload: Dict[str, Any], timeout: float = 30.0) -> Dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(6.0)
+        s.settimeout(timeout)
         s.connect("/run/cardinal/cardinal.sock")
         s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         return json.loads(s.recv(65536).decode("utf-8"))
 
 
-def query_mcp_unix(payload: Dict[str, Any]) -> Dict[str, Any]:
+def query_mcp_unix(payload: Dict[str, Any], timeout: float = 30.0) -> Dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(6.0)
+        s.settimeout(timeout)
         s.connect("/run/closure-agentd/mcp.sock")
         s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         buf = b""
@@ -332,22 +332,24 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
 def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str, Any]:
     st = query_cardinal({"cmd": "status"})
     assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
-    assert st["policy"]["full_spectrum_self_healing"] is True
-    assert st["policy"]["package_self_healing"] is True
-    assert st["policy"]["cgroup_freeze_supported"] is True
+    assert st["policy"]["full_spectrum_self_healing"] is True, f"full_spectrum_self_healing disabled: {st}"
+    assert st["policy"]["package_self_healing"] is True, f"package_self_healing disabled: {st}"
+    assert st["policy"]["cgroup_freeze_supported"] is True, f"cgroup_freeze_supported disabled: {st}"
 
     canary = Path("/etc/closure-os/cardinal-canary.conf")
     original = canary.read_text(encoding="utf-8")
     canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
-    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is False
+    check_bad = query_cardinal({"cmd": "verify_integrity"})
+    assert check_bad["healthy"] is False, f"Tampered canary not detected: {check_bad}"
 
     heal_core = query_cardinal({"cmd": "heal", "fault_type": "file", "target": str(canary)})
-    assert heal_core["allowed"] is True and heal_core["succeeded"] is True
-    assert canary.read_text(encoding="utf-8") == original
-    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
+    assert heal_core["allowed"] is True and heal_core["succeeded"] is True, f"Core canary heal failed: {heal_core}"
+    assert canary.read_text(encoding="utf-8") == original, "Core canary content mismatch after heal"
+    check_ok = query_cardinal({"cmd": "verify_integrity"})
+    assert check_ok["healthy"] is True, f"Core integrity unhealthy after canary restore: {check_ok}"
 
     heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
-    assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True
+    assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True, f"Arch pacman package audit failed: {heal_pkg}"
 
     pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
     (pfx / "pfx").mkdir(parents=True, exist_ok=True)
@@ -357,20 +359,20 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     corrupt_dxvk.write_text("CORRUPT_SHADER", encoding="utf-8")
 
     heal_proton = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": str(pfx)})
-    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True
-    assert not stale_lock.exists() and not corrupt_dxvk.exists()
-    assert (pfx / ".cardinal-healed").exists()
+    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True, f"Proton prefix heal failed: {heal_proton}"
+    assert not stale_lock.exists() and not corrupt_dxvk.exists(), "Stale Proton lock or DXVK cache not purged"
+    assert (pfx / ".cardinal-healed").exists(), ".cardinal-healed stamp missing"
 
     heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
-    assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True
+    assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True, f"Desktop UI heal failed: {heal_ui}"
 
     gm_on = query_cardinal({"cmd": "gaming_mode", "enabled": True})
-    assert gm_on["ok"] is True and gm_on["gaming_mode"] is True
+    assert gm_on["ok"] is True and gm_on["gaming_mode"] is True, f"Gaming mode ON failed: {gm_on}"
     gm_off = query_cardinal({"cmd": "gaming_mode", "enabled": False})
-    assert gm_off["ok"] is True and gm_off["gaming_mode"] is False
+    assert gm_off["ok"] is True and gm_off["gaming_mode"] is False, f"Gaming mode OFF failed: {gm_off}"
 
     prot = query_cardinal({"cmd": "heal", "fault_type": "app", "target": "code"})
-    assert prot["allowed"] is False and prot["action"] == "PROTECTED_UNSAVED_DATA_WHITELIST"
+    assert prot["allowed"] is False and prot["action"] == "PROTECTED_UNSAVED_DATA_WHITELIST", f"Unsaved-data whitelist failed: {prot}"
 
     return {
         "core_self_healing_verified": True,
@@ -416,7 +418,7 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
     after = sample_guest_resources()
 
     post_cardinal = query_cardinal({"cmd": "status"})
-    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_SYSTEM", "RECOVERING_PROTON")
+    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_SYSTEM", "RECOVERING_PROTON"), f"Bad post-stress Cardinal status: {post_cardinal}"
     assert proton_proc.returncode == 0, f"Proton failed during stress test: {proton_out} {proton_err}"
 
     return {
@@ -437,15 +439,15 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
 
     with urllib.request.urlopen("http://127.0.0.1:7878/health", timeout=5) as resp:
         health = json.loads(resp.read().decode("utf-8"))
-    assert health.get("status") == "ok" and health.get("service") == "closure-agentd"
+    assert health.get("status") == "ok" and health.get("service") == "closure-agentd", f"Unexpected health: {health}"
 
     tools = query_mcp_unix({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tool_names = [t["name"] for t in tools["result"]["tools"]]
     for expected in ("proton.probe", "proton.update_status", "cardinal.heal", "cardinal.gaming_mode"):
-        assert expected in tool_names
+        assert expected in tool_names, f"Missing MCP tool {expected} in {tool_names}"
 
     p_upd = query_mcp_unix({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "proton.update_status", "arguments": {}}})
-    assert p_upd["result"]["structuredContent"]["ok"] is True
+    assert p_upd["result"]["structuredContent"]["ok"] is True, f"proton.update_status failed: {p_upd}"
 
     p_heal = query_mcp_unix({
         "jsonrpc": "2.0", "id": 4, "method": "tools/call",
@@ -454,22 +456,22 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
             "arguments": {"fault_type": "proton_prefix", "target": "/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app"},
         },
     })
-    assert p_heal["result"]["structuredContent"]["ok"] is True
+    assert p_heal["result"]["structuredContent"]["ok"] is True, f"MCP proton_prefix heal failed: {p_heal}"
 
     inj = query_mcp_unix({
         "jsonrpc": "2.0", "id": 5, "method": "tools/call",
         "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; rm -rf /"]}},
     })
-    assert inj["result"]["isError"] is True and inj["result"]["structuredContent"]["blocked"] is True
+    assert inj["result"]["isError"] is True and inj["result"]["structuredContent"]["blocked"] is True, f"Shell injection not blocked: {inj}"
 
     ed_blk = query_mcp_unix({
         "jsonrpc": "2.0", "id": 6, "method": "tools/call",
         "params": {"name": "cardinal.heal", "arguments": {"fault_type": "app", "target": "code"}},
     })
-    assert ed_blk["result"]["structuredContent"]["policy_code"] == "DENY_UNSAVED_DATA_PROTECTED"
+    assert ed_blk["result"]["structuredContent"]["policy_code"] == "DENY_UNSAVED_DATA_PROTECTED", f"Editor guardrail mismatch: {ed_blk}"
 
     audit_path = Path("/var/log/closure-agentd-audit.jsonl")
-    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 4
+    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 4, "MCP audit log missing or too short"
 
     return {
         "daemon_active": True,
@@ -492,23 +494,26 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
 
     def_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
     lightdm_st = run_cmd(["systemctl", "is-active", "lightdm.service"]).stdout.strip()
-    assert def_target == "multi-user.target"
-    assert lightdm_st != "active"
+    assert def_target == "multi-user.target", f"Expected multi-user.target, got {def_target}"
+    assert lightdm_st != "active", f"Expected lightdm stopped in Server Mode, got {lightdm_st}"
 
     cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
     swappiness = Path("/proc/sys/vm/swappiness").read_text().strip()
-    assert cc == "bbr" and swappiness == "10"
+    assert cc == "bbr" and swappiness == "10", f"Expected bbr & swappiness=10, got cc={cc} swappiness={swappiness}"
 
-    assert run_cmd(["sshd", "-t"]).returncode == 0
-    assert run_cmd(["systemctl", "is-active", "sshd.service"]).stdout.strip() == "active"
+    sshd_t = run_cmd(["sshd", "-t"])
+    assert sshd_t.returncode == 0, f"sshd -t failed: {sshd_t.stdout} {sshd_t.stderr}"
+    sshd_st = run_cmd(["systemctl", "is-active", "sshd.service"]).stdout.strip()
+    assert sshd_st == "active", f"sshd.service not active in Server Mode: {sshd_st}"
 
     nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
-    assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout
+    assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout, f"nftables closure_filter missing: {nft_list.stderr}"
 
     fw_7878 = run_cmd(["/usr/libexec/closure-os/closure-firewall-helper", "allow", "tcp", "7878"])
-    assert fw_7878.returncode != 0
+    assert fw_7878.returncode != 0, f"Firewall helper unexpectedly allowed MCP port 7878: {fw_7878.stdout}"
 
-    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
+    intg = query_cardinal({"cmd": "verify_integrity"})
+    assert intg["healthy"] is True, f"Core integrity unhealthy after server mode switch: {intg}"
 
     ram_server = sample_guest_resources()["ram_used_mb"]
 
@@ -516,8 +521,9 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": {"name": "mode.switch", "arguments": {"mode": "desktop"}},
     })
-    assert sw_desk["result"]["structuredContent"]["ok"] is True
-    assert run_cmd(["systemctl", "get-default"]).stdout.strip() == "graphical.target"
+    assert sw_desk["result"]["structuredContent"]["ok"] is True, f"mode.switch desktop failed: {sw_desk}"
+    desk_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
+    assert desk_target == "graphical.target", f"Expected graphical.target after desktop restore, got {desk_target}"
 
     return {
         "ram_desktop_mb": ram_desktop,

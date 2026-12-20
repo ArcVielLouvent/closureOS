@@ -415,14 +415,18 @@ mkdir -p "${AIROOTFS}/etc/lightdm"
 cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${AIROOTFS}/etc/lightdm/lightdm.conf"
 cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${AIROOTFS}/etc/lightdm/lightdm-gtk-greeter.conf"
 
-# 9. Core Integrity Canary, Immutable Golden Backups, & Golden SHA-256 Manifest
+# 9. Core Integrity Canary, 1:1 Immutable Golden Backups, & Golden SHA-256 Manifest
+# Note: /etc/os-release is intentionally excluded because mkarchiso appends IMAGE_ID/IMAGE_VERSION after airootfs copy
+# and Arch `filesystem` package updates legitimately modify /usr/lib/os-release.
 echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${AIROOTFS}/etc/closure-os/cardinal-canary.conf"
-mkdir -p "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os" \
+mkdir -p "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/profiles" \
          "${AIROOTFS}/var/backups/closure-os-core/etc/ssh/sshd_config.d" \
          "${AIROOTFS}/var/backups/closure-os-core/etc/binfmt.d" \
          "${AIROOTFS}/var/backups/closure-os-core/usr/share/polkit-1/actions"
 cp -a "${AIROOTFS}/etc/closure-os/cardinal-canary.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/"
 cp -a "${AIROOTFS}/etc/closure-os/agent-policy.json" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/"
+cp -a "${AIROOTFS}/etc/closure-os/profiles/99-closure-desktop-sysctl.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/profiles/"
+cp -a "${AIROOTFS}/etc/closure-os/profiles/99-closure-server-sysctl.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/profiles/"
 cp -a "${AIROOTFS}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
 cp -a "${AIROOTFS}/etc/binfmt.d/closure-proton.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/binfmt.d/"
 cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}/var/backups/closure-os-core/usr/share/polkit-1/actions/"
@@ -437,7 +441,6 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
         etc/ssh/sshd_config.d/99-closure-hardening.conf \
         etc/binfmt.d/closure-proton.conf \
         usr/share/polkit-1/actions/org.closureos.policy \
-        etc/os-release \
         | sed 's|  |  /|' > "${AIROOTFS}/etc/closure-os/core-integrity.sha256"
 )
 

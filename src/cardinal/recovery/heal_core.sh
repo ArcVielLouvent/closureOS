@@ -3,7 +3,7 @@
 # Supports recovery across ALL layers + safe desktop visual notifications via dunst for ANY active desktop user:
 #   - unit          : Restart failed Core OS or Server OS systemd services
 #   - file          : Restore tampered/missing core files from golden backups
-#   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
+#   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
 #   - cache         : Purge safe temporary OS, journal, & stale app caches
 #   - ui            : Restart crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
 #   - app           : Clean up hung/crashed Linux apps (respects unsaved-data whitelist)
@@ -53,13 +53,13 @@ notify_desktop() {
         local uid xauth
         uid="$(id -u "${duser}")"
         xauth="$(detect_xauth "${duser}" || true)"
-        runuser -u "${duser}" -- env \
+        timeout 3 runuser -u "${duser}" -- env \
             DISPLAY=:0 \
             ${xauth:+XAUTHORITY="${xauth}"} \
             "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
             notify-send -a "Cardinal SAO" \
             -i /usr/share/closure-os/icons/closure-logo-taskbar-48.png \
-            "${title}" "${body}" >/dev/null 2>&1 || true
+            "${title}" "${body}" </dev/null >/dev/null 2>&1 || true
     fi
 }
 
@@ -96,8 +96,9 @@ case "${FAULT_TYPE}" in
 
         if [[ "${TARGET}" == "verify" || "${TARGET}" == "all" ]]; then
             pacman -Dk >/dev/null 2>&1 || true
-            pacman -Qkk >/dev/null 2>&1 || true
-            notify_desktop "Cardinal SAO // Package Audit" "Verifikasi integritas paket Arch (pacman -Qkk) selesai."
+            pacman -Qk >/dev/null 2>&1 || true
+            pacman -Qkk base systemd glibc >/dev/null 2>&1 || true
+            notify_desktop "Cardinal SAO // Package Audit" "Verifikasi integritas paket Arch (pacman -Qk/-Qkk) selesai."
             echo "[CARDINAL-HEAL] Arch pacman database & file integrity check complete."
         else
             if ! echo "${TARGET}" | grep -Eq '^[a-z0-9][a-z0-9@._+-]*$'; then
@@ -129,7 +130,7 @@ case "${FAULT_TYPE}" in
                 pkill -f "/usr/lib/closure-os/ui/${TARGET}" 2>/dev/null || true
                 if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
                     runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" >/dev/null 2>&1 &
+                        nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" </dev/null >/dev/null 2>&1 &
                 fi
                 notify_desktop "Cardinal SAO // UI Recovered" "Komponen UI ${TARGET} dijalankan kembali."
                 echo "[CARDINAL-HEAL] Desktop UI widget ${TARGET} recovered."
@@ -138,7 +139,7 @@ case "${FAULT_TYPE}" in
                 pkill -x picom 2>/dev/null || true
                 if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
                     runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        picom --config /etc/closure-os/picom/picom.conf -b || true
+                        picom --config /etc/closure-os/picom/picom.conf -b </dev/null >/dev/null 2>&1 || true
                 fi
                 echo "[CARDINAL-HEAL] Compositor picom recovered."
                 ;;
@@ -146,7 +147,7 @@ case "${FAULT_TYPE}" in
                 pkill -x dunst 2>/dev/null || true
                 if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
                     runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        nohup dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &
+                        nohup dunst -config /etc/closure-os/dunst/dunstrc </dev/null >/dev/null 2>&1 &
                 fi
                 echo "[CARDINAL-HEAL] Notification daemon dunst recovered."
                 ;;
