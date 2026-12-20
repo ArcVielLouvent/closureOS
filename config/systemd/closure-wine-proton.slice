@@ -1,9 +1,0 @@
-[Unit]
-Description=Closure OS Wine/Proton Isolated Runtime Slice (Passive Containment Only — Zero Cardinal Auto-Recovery)
-Before=slices.target
-
-[Slice]
-CPUWeight=90
-MemoryHigh=5500M
-MemoryMax=6800M
-IOWeight=90
