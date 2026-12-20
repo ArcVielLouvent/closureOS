@@ -1,0 +1,482 @@
+name: Closure OS — Arch Minimal CI/CD, ISO Build, QEMU E2E & Release Gate
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      closure_version:
+        description: "Closure OS semantic version (used in ISO filename)"
+        required: false
+        default: "1.0.0"
+        type: string
+      bundle_ge_proton:
+        description: "Bundle latest GE-Proton offline inside decoupled slot (larger ISO)"
+        required: false
+        default: false
+        type: boolean
+      run_qemu_e2e:
+        description: "Run full 10-phase QEMU E2E boot, stress, MCP & Server Mode verification"
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        description: "Publish GitHub Release with ISO, SHA-256, E2E & Telemetry reports (requires all gates green)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: closure-os-ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  # ===========================================================================
+  # STAGE 1: Static Bug Gate, Asset Pipeline & Unit/Contract Tests
+  # ===========================================================================
+  unit-and-static-gate:
+    name: "1. Static Gate, Assets & Unit Tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Start per-job resource telemetry monitor
+        run: bash scripts/telemetry_monitor.sh start unit_and_static_gate telemetry/unit_and_static_gate
+
+      - name: Install host test & asset dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 python3-pil librsvg2-bin shellcheck
+
+      - name: Static syntax gate (Python compileall, Bash -n, JSON, XML, zero Debian leftovers)
+        run: |
+          python3 -m compileall -q src scripts tests
+          while IFS= read -r -d '' sh; do
+            bash -n "${sh}"
+          done < <(find build config scripts src tests -name '*.sh' -print0)
+
+          python3 - <<'PY'
+          import json, pathlib, xml.etree.ElementTree as ET
+          for p in pathlib.Path("config").rglob("*.json"):
+              json.loads(p.read_text(encoding="utf-8"))
+          ET.parse("config/polkit/org.closureos.policy")
+          print("All JSON & Polkit XML configs parsed cleanly.")
+          PY
+
+          if grep -RnE '\b(apt-get|dpkg|debootstrap|lxpolkit|zram-tools)\b' build config src; then
+            echo "ERROR: Found obsolete Debian reference in Arch Minimal codebase!" >&2
+            exit 1
+          fi
+
+      - name: Run ShellCheck advisory scan
+        continue-on-error: true
+        run: |
+          shellcheck -S warning \
+            build/build-iso.sh \
+            build/install-closure-os.sh \
+            src/system/firstboot_init.sh \
+            src/cardinal/recovery/heal_core.sh \
+            src/compat/proton_binfmt_exec.sh \
+            src/compat/install_ge_proton.sh \
+            src/server/closure_firewall_helper.sh \
+            scripts/telemetry_monitor.sh
+
+      - name: Generate 4-group branding, logo, Plymouth & character assets
+        run: python3 scripts/generate_assets.py
+
+      - name: Run Unit & Architectural Contract Tests
+        run: python3 -m unittest discover -s tests/unit -p "test_*.py" -v
+
+      - name: Stop telemetry & publish Stage 1 summary
+        if: always()
+        run: |
+          bash scripts/telemetry_monitor.sh stop unit_and_static_gate telemetry/unit_and_static_gate
+          {
+            echo "## Stage 1 — Static Gate, Assets & Unit Tests"
+            cat telemetry/unit_and_static_gate/summary.md
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Stage 1 telemetry
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-unit-and-static
+          path: telemetry/unit_and_static_gate/
+          retention-days: 14
+
+      - name: Upload generated branding & Plymouth preview assets
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-generated-assets
+          path: build/generated_assets/
+          retention-days: 7
+
+  # ===========================================================================
+  # STAGE 2: Deterministic Hybrid BIOS + UEFI ArchISO Build (archlinux:latest)
+  # ===========================================================================
+  build-arch-iso:
+    name: "2. Build Arch Minimal Hybrid ISO"
+    needs: unit-and-static-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      closure_version: ${{ steps.meta.outputs.closure_version }}
+      iso_name: ${{ steps.meta.outputs.iso_name }}
+      iso_sha256: ${{ steps.verify.outputs.iso_sha256 }}
+      iso_size: ${{ steps.verify.outputs.iso_size }}
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Start per-job resource telemetry monitor
+        run: bash scripts/telemetry_monitor.sh start build_arch_iso telemetry/build_arch_iso
+
+      - name: Determine release version & ISO filename
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ inputs.closure_version }}" ]]; then
+            VER="${{ inputs.closure_version }}"
+          else
+            VER="1.0.0-${GITHUB_SHA::7}"
+          fi
+          ISO="closure-os-${VER}-x86_64.iso"
+          echo "closure_version=${VER}" >> "${GITHUB_OUTPUT}"
+          echo "iso_name=${ISO}" >> "${GITHUB_OUTPUT}"
+          echo "Building Closure OS version=${VER} -> ${ISO}"
+
+      - name: Reclaim runner disk space for ArchISO SquashFS build
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost || true
+          docker system prune -af || true
+          df -h /
+
+      - name: Build Hybrid BIOS + UEFI ArchISO via archlinux:latest container
+        env:
+          CLOSURE_VERSION: ${{ steps.meta.outputs.closure_version }}
+          CLOSURE_BUNDLE_GE_PROTON: ${{ inputs.bundle_ge_proton == true && '1' || '0' }}
+          ISO_NAME: ${{ steps.meta.outputs.iso_name }}
+        run: |
+          sudo -E bash build/build-iso.sh
+          sudo chown -R "$(id -u):$(id -g)" dist
+
+      - name: Verify ISO integrity, bootable El Torito signature & SHA-256
+        id: verify
+        run: |
+          ISO_FILE="dist/${{ steps.meta.outputs.iso_name }}"
+          test -s "${ISO_FILE}"
+          (cd dist && sha256sum -c "${{ steps.meta.outputs.iso_name }}.sha256")
+          FILE_INFO="$(file "${ISO_FILE}")"
+          echo "ISO signature: ${FILE_INFO}"
+          echo "${FILE_INFO}" | grep -qiE "ISO 9660|DOS/MBR boot sector"
+          SHA="$(awk '{print $1}' "${ISO_FILE}.sha256")"
+          SIZE="$(du -h "${ISO_FILE}" | awk '{print $1}')"
+          echo "iso_sha256=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "iso_size=${SIZE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Stop telemetry & publish Stage 2 ISO build summary
+        if: always()
+        run: |
+          bash scripts/telemetry_monitor.sh stop build_arch_iso telemetry/build_arch_iso
+          {
+            echo "## Stage 2 — Arch Minimal Hybrid ISO Build"
+            echo "- **ISO File:** \`${{ steps.meta.outputs.iso_name }}\`"
+            echo "- **Size:** \`${{ steps.verify.outputs.iso_size || 'N/A' }}\`"
+            echo "- **SHA-256:** \`${{ steps.verify.outputs.iso_sha256 || 'N/A' }}\`"
+            echo "- **GE-Proton Offline Bundle:** \`${{ inputs.bundle_ge_proton == true && 'enabled' || 'builtin-decoupled' }}\`"
+            echo ""
+            cat telemetry/build_arch_iso/summary.md
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload built Closure OS bootable ISO & SHA-256 artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-iso
+          path: |
+            dist/${{ steps.meta.outputs.iso_name }}
+            dist/${{ steps.meta.outputs.iso_name }}.sha256
+          retention-days: 14
+
+      - name: Upload Stage 2 telemetry
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-build-arch-iso
+          path: telemetry/build_arch_iso/
+          retention-days: 14
+
+  # ===========================================================================
+  # STAGE 3: Full 10-Phase QEMU Live Boot & In-Guest End-to-End Verification
+  # ===========================================================================
+  qemu-e2e-validation:
+    name: "3. Full 10-Phase QEMU E2E Verification"
+    needs: build-arch-iso
+    if: >-
+      needs.build-arch-iso.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.run_qemu_e2e == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Start per-job resource telemetry monitor
+        run: bash scripts/telemetry_monitor.sh start qemu_e2e_validation telemetry/qemu_e2e_validation
+
+      - name: Download built Closure OS ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-iso
+          path: dist
+
+      - name: Verify downloaded ISO SHA-256
+        run: (cd dist && sha256sum -c "${{ needs.build-arch-iso.outputs.iso_name }}.sha256")
+
+      - name: Install QEMU x86_64, OVMF & Pillow for QMP screenshots
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf python3-pil
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm || true
+            echo "KVM acceleration enabled on runner."
+          else
+            echo "KVM unavailable; falling back to TCG software emulation."
+          fi
+
+      - name: Boot Closure OS ISO in QEMU & run 10-phase in-guest E2E suite
+        run: |
+          python3 tests/e2e/run_qemu_e2e.py \
+            --iso "dist/${{ needs.build-arch-iso.outputs.iso_name }}" \
+            --artifacts-dir e2e-artifacts \
+            --ram-mb 3072 \
+            --cpus 2 \
+            --boot-timeout 420
+
+      - name: Render 10-phase E2E Markdown report into Job Summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "${GITHUB_STEP_SUMMARY}"
+          import json, pathlib
+
+          print("## Stage 3 — Full 10-Phase QEMU E2E Verification\n")
+          sum_p = pathlib.Path("e2e-artifacts/e2e_summary.json")
+          rep_p = pathlib.Path("e2e-artifacts/guest_e2e_report.json")
+          if sum_p.exists():
+              s = json.loads(sum_p.read_text(encoding="utf-8"))
+              print(f"- **KVM Accelerated:** `{s.get('kvm_accelerated')}`")
+              print(f"- **Guest Suite Passed:** `{s.get('guest_suite_passed')}`")
+              print(f"- **Clean Poweroff (`systemctl poweroff`):** `{s.get('clean_shutdown_ok')}` (exit `{s.get('qemu_exit_code')}`)")
+              print(f"- **Screenshots Captured:** `{', '.join(s.get('screenshots', []))}`\n")
+          if rep_p.exists():
+              r = json.loads(rep_p.read_text(encoding="utf-8"))
+              print("| Phase | Status | Duration (s) | RAM After (MB) | Error |")
+              print("|---|---|---:|---:|---|")
+              for name, item in r.get("results", {}).items():
+                  ram = item.get("resources_after", {}).get("ram_used_mb", "-")
+                  err = (item.get("error") or "-").replace("|", "/")
+                  st = "PASS" if item.get("status") == "PASS" else "FAIL"
+                  print(f"| `{name}` | **{st}** | {item.get('duration_s', 0)} | {ram} | {err} |")
+              print("")
+          else:
+              print("_guest_e2e_report.json tidak ditemukan; periksa `serial-console.log` di artifact._\n")
+          PY
+
+      - name: Stop telemetry & append Stage 3 resource usage
+        if: always()
+        run: |
+          bash scripts/telemetry_monitor.sh stop qemu_e2e_validation telemetry/qemu_e2e_validation
+          cat telemetry/qemu_e2e_validation/summary.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload QEMU E2E screenshots, serial logs & JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-e2e-artifacts
+          path: e2e-artifacts/
+          retention-days: 14
+
+      - name: Upload Stage 3 telemetry
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-qemu-e2e
+          path: telemetry/qemu_e2e_validation/
+          retention-days: 14
+
+  # ===========================================================================
+  # STAGE 4: Cross-Job Telemetry Aggregation & Strict Release Gate
+  # ===========================================================================
+  telemetry-and-release-gate:
+    name: "4. Telemetry Aggregation & Release Gate"
+    needs:
+      - unit-and-static-gate
+      - build-arch-iso
+      - qemu-e2e-validation
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Download all per-job telemetry artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: telemetry-*
+          path: telemetry-all
+
+      - name: Aggregate RAM / CPU / Power / Storage telemetry across all jobs
+        run: |
+          mkdir -p telemetry-all telemetry-report
+          python3 scripts/telemetry_report.py \
+            --aggregate \
+            --input telemetry-all \
+            --output telemetry-report
+          {
+            cat telemetry-report/all_jobs_telemetry.md
+            echo ""
+            echo "### Release Gate Status"
+            echo "- \`unit-and-static-gate\`: **${{ needs.unit-and-static-gate.result }}**"
+            echo "- \`build-arch-iso\`: **${{ needs.build-arch-iso.result }}**"
+            echo "- \`qemu-e2e-validation\`: **${{ needs.qemu-e2e-validation.result }}**"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload aggregated cross-job telemetry report
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-telemetry-report
+          path: telemetry-report/
+          retention-days: 30
+
+      - name: Enforce Strict Release Gate
+        run: |
+          if [[ "${{ needs.unit-and-static-gate.result }}" != "success" ]]; then
+            echo "RELEASE GATE FAILED: unit-and-static-gate=${{ needs.unit-and-static-gate.result }}" >&2
+            exit 1
+          fi
+          if [[ "${{ needs.build-arch-iso.result }}" != "success" ]]; then
+            echo "RELEASE GATE FAILED: build-arch-iso=${{ needs.build-arch-iso.result }}" >&2
+            exit 1
+          fi
+          if [[ "${{ needs.qemu-e2e-validation.result }}" != "success" && "${{ needs.qemu-e2e-validation.result }}" != "skipped" ]]; then
+            echo "RELEASE GATE FAILED: qemu-e2e-validation=${{ needs.qemu-e2e-validation.result }}" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* || "${{ inputs.publish_release }}" == "true" ]]; then
+            if [[ "${{ needs.qemu-e2e-validation.result }}" != "success" ]]; then
+              echo "RELEASE GATE FAILED: Publishing a release strictly requires qemu-e2e-validation=success!" >&2
+              exit 1
+            fi
+          fi
+          echo "RELEASE GATE PASSED!"
+
+      - name: Download ISO for GitHub Release publishing
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-iso
+          path: release-assets
+
+      - name: Download E2E report for GitHub Release publishing
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-e2e-artifacts
+          path: release-e2e
+
+      - name: Compose release notes & publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_VER: ${{ needs.build-arch-iso.outputs.closure_version }}
+          REL_ISO: ${{ needs.build-arch-iso.outputs.iso_name }}
+          REL_SHA: ${{ needs.build-arch-iso.outputs.iso_sha256 }}
+          REL_SIZE: ${{ needs.build-arch-iso.outputs.iso_size }}
+        run: |
+          TAG="v${REL_VER}"
+          [[ "${GITHUB_REF}" == refs/tags/v* ]] && TAG="${GITHUB_REF#refs/tags/}"
+
+          python3 - <<'PY'
+          import os, pathlib
+
+          ver = os.environ["REL_VER"]
+          iso = os.environ["REL_ISO"]
+          sha = os.environ["REL_SHA"]
+          size = os.environ["REL_SIZE"]
+          tel_md = pathlib.Path("telemetry-report/all_jobs_telemetry.md").read_text(encoding="utf-8")
+
+          notes = f"""# Closure OS {ver} (PRTS-Crimson — Arch Linux Minimal)
+
+          Bootable hybrid BIOS + UEFI Live & Installable ISO built on **Arch Linux Minimal (`linux-zen` 6.14+)**, verified end-to-end across all 10 QEMU phases.
+
+          ## Artifact Verification
+          - **ISO:** `{iso}` ({size})
+          - **SHA-256:** `{sha}`
+
+          ```bash
+          sha256sum -c {iso}.sha256
+          ```
+
+          ## Verified Capabilities
+          - **Arch Linux Minimal Foundation:** `linux-zen` (NTSYNC, cgroups v2, PSI), `[multilib]`, `zram-generator` (`zstd`), `systemd-binfmt`, `udisks2`/`gvfs`.
+          - **Integrated OS-Level Proton Subsystem:** Native `.exe` execution via `binfmt_misc` + isolated prefixes + decoupled atomic updater (`closure-proton-update`).
+          - **Cardinal SAO Full-Spectrum Self-Healing:** Core OS integrity, Arch `pacman -Qkk` audit, Server units, Desktop UI, Linux apps (unsaved-data whitelist), isolated Proton prefixes, and `cgroup.freeze` Gaming Mode.
+          - **Zero-Terminal Admin GUI + Unrestricted Terminal:** 7-Tab Control Hub, GTK3 SSD Installer, 4-Category Rofi, TopBar 0–4, HUD, Dunst, Polkit-GNOME, plus unrestricted `alacritty` / `wheel` terminal access.
+          - **Dual-Profile Server OS Mode:** `closure-mode server|desktop` with TCP BBR, hardened `sshd.service`, default-deny `nftables`, and port 7878 loopback guard.
+
+          ---
+
+          {tel_md}
+          """
+          pathlib.Path("release-notes.md").write_text("\n".join(line[10:] if line.startswith("          ") else line for line in notes.splitlines()) + "\n", encoding="utf-8")
+          PY
+
+          ATTACH=(
+            "release-assets/${REL_ISO}"
+            "release-assets/${REL_ISO}.sha256"
+            "telemetry-report/all_jobs_telemetry.md"
+            "telemetry-report/all_jobs_telemetry.json"
+          )
+          [[ -f release-e2e/guest_e2e_report.json ]] && ATTACH+=("release-e2e/guest_e2e_report.json")
+          [[ -f release-e2e/e2e_summary.json ]] && ATTACH+=("release-e2e/e2e_summary.json")
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ATTACH[@]}" --clobber
+            gh release edit "${TAG}" --notes-file release-notes.md
+          else
+            gh release create "${TAG}" "${ATTACH[@]}" \
+              --title "Closure OS ${REL_VER} (PRTS-Crimson // Arch Minimal)" \
+              --notes-file release-notes.md
+          fi
