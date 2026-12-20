@@ -1,4 +1,4 @@
-# Closure OS — i3 Tiling Window Manager Configuration
+# Closure OS — i3 Tiling Window Manager Configuration (Arch Linux Minimal)
 # Palette: Pitch Black (#000000 / #0b0b0b) | Deep Crimson Red (#e60026 / #ff1a3c) | Clean White (#ffffff)
 
 set $mod Mod4
@@ -38,7 +38,7 @@ bindsym $mod+Shift+2 move container to workspace $ws2
 bindsym $mod+Shift+3 move container to workspace $ws3
 bindsym $mod+Shift+4 move container to workspace $ws4
 
-# Core Shortcuts
+# Core Shortcuts (Alacritty = Unrestricted Admin Terminal)
 bindsym $mod+Return exec alacritty
 bindsym $mod+d exec python3 /usr/lib/closure-os/ui/closure_launcher.py --launch
 bindsym $mod+Shift+q kill
@@ -77,8 +77,8 @@ for_window [class="ClosureInstaller"] floating enable
 for_window [class="Pavucontrol|Blueman-manager|Arandr|Nm-connection-editor"] floating enable
 for_window [title="Closure OS — Stage 7 Authentication"] fullscreen enable, border none
 
-# Autostart Polkit GUI Agent (critical for pkexec prompts), Visual Stack, Notifications & Focus Prioritizer
-exec --no-startup-id /usr/bin/lxpolkit
+# Autostart Arch Polkit-GNOME GUI Agent (for pkexec prompts), Visual Stack, Notifications & Focus Prioritizer
+exec --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 exec --no-startup-id nm-applet
 exec_always --no-startup-id feh --bg-fill /usr/share/closure-os/bg/desktop-default.png
 exec_always --no-startup-id picom --config /etc/closure-os/picom/picom.conf -b

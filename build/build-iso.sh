@@ -1,151 +1,196 @@
 #!/usr/bin/env bash
-# Closure OS — Deterministic Hybrid BIOS + UEFI Bootable ISO Builder
+# Closure OS — Deterministic Arch Linux Minimal Hybrid BIOS + UEFI Bootable ISO Builder (archiso)
 # Integrates:
+#   - Arch Linux Minimal + linux-zen (6.14+ NTSYNC, cgroups v2, PSI) + [multilib] + zram-generator
 #   - Built-in OS-Level Proton Subsystem (binfmt_misc + MIME + Decoupled Atomic Updater)
-#   - Full-Spectrum Cardinal SAO Self-Healing (OS, dpkg, Server, UI, Apps, Proton, cgroup.freeze)
-#   - Pitch Black & Crimson UI + Zero-Terminal 7-Tab Control Hub + GTK3 SSD Installer + Polkit
-#   - 9-Profile Browser Memory Saver Policy + Focus Prioritizer + systemd-zram-generator
+#   - Full-Spectrum Cardinal SAO Self-Healing (OS, pacman -Qkk, Server, UI, Apps, Proton, cgroup.freeze)
+#   - Pitch Black & Crimson UI + Zero-Terminal 7-Tab Control Hub + GTK3 SSD Installer + Polkit-GNOME
+#   - Unrestricted Admin Terminal (Alacritty / wheel sudo) + 9-Profile Browser Memory Saver Policy
 #   - Global PipeWire + BlueZ + TLP + Dual-Profile Server OS Mode + MCP Tool-Calling Daemon
+#
+# Runs natively on Arch Linux (with `archiso`), OR automatically inside an `archlinux:latest`
+# Docker container when invoked on Ubuntu/Debian hosts (e.g. GitHub Actions CI runners).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-CLOSURE_SUITE="${CLOSURE_SUITE:-trixie}"
-CLOSURE_MIRROR="${CLOSURE_MIRROR:-http://deb.debian.org/debian}"
 CLOSURE_VERSION="${CLOSURE_VERSION:-1.0.0}"
 CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON:-0}"
-WORK_DIR="${WORK_DIR:-/tmp/closure-iso-work}"
+WORK_DIR="${WORK_DIR:-/tmp/closure-archiso-work}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
-ISO_NAME="${ISO_NAME:-closure-os-${CLOSURE_VERSION}-amd64.iso}"
+ISO_NAME="${ISO_NAME:-closure-os-${CLOSURE_VERSION}-x86_64.iso}"
 
-CHROOT_DIR="${WORK_DIR}/chroot"
-IMAGE_DIR="${WORK_DIR}/image"
+log() { echo "[Closure-ArchISO $(date -u +%H:%M:%S)] $*"; }
 
-log() { echo "[Closure-ISO $(date -u +%H:%M:%S)] $*"; }
-
-cleanup_mounts() {
-    set +e
-    for mnt in dev/pts dev proc sys run; do
-        if mountpoint -q "${CHROOT_DIR}/${mnt}" 2>/dev/null; then
-            umount -lf "${CHROOT_DIR}/${mnt}" 2>/dev/null || true
-        fi
-    done
-}
-trap cleanup_mounts EXIT
+# Auto-delegate to official archlinux:latest container if mkarchiso is unavailable on host (e.g., Ubuntu CI)
+if ! command -v mkarchiso >/dev/null 2>&1; then
+    if [[ "${CLOSURE_IN_ARCH_CONTAINER:-0}" != "1" ]] && command -v docker >/dev/null 2>&1; then
+        log "mkarchiso not found on host; delegating build to privileged archlinux:latest container..."
+        mkdir -p "${OUT_DIR}"
+        exec docker run --rm --privileged \
+            -e CLOSURE_IN_ARCH_CONTAINER=1 \
+            -e CLOSURE_VERSION="${CLOSURE_VERSION}" \
+            -e CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON}" \
+            -e ISO_NAME="${ISO_NAME}" \
+            -e OUT_DIR="/workspace/dist" \
+            -e WORK_DIR="/tmp/closure-archiso-work" \
+            -v "${REPO_ROOT}:/workspace" \
+            archlinux:latest \
+            /bin/bash -e -c '
+                pacman-key --init
+                pacman-key --populate archlinux
+                pacman -Sy --noconfirm --needed archiso python python-pillow librsvg squashfs-tools
+                exec /workspace/build/build-iso.sh
+            '
+    fi
+    echo "Error: mkarchiso not found. Install 'archiso' on Arch Linux or install Docker on non-Arch hosts." >&2
+    exit 1
+fi
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo "Error: build-iso.sh must run as root (use sudo)." >&2
     exit 1
 fi
 
+# 0. Build-time zero-syntax-bug gate BEFORE assembling ISO
+log "Running build-time Python & Bash syntax validation gate..."
+python3 -m compileall -q "${REPO_ROOT}/src" "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests"
+bash -n \
+    "${REPO_ROOT}/build/build-iso.sh" \
+    "${REPO_ROOT}/build/install-closure-os.sh" \
+    "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" \
+    "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" \
+    "${REPO_ROOT}/src/compat/install_ge_proton.sh" \
+    "${REPO_ROOT}/src/server/closure_firewall_helper.sh" \
+    "${REPO_ROOT}/scripts/telemetry_monitor.sh"
+
 log "Generating deterministic Closure OS 4-group assets & official logo icons..."
 python3 "${REPO_ROOT}/scripts/generate_assets.py"
 
+PROFILE_DIR="${WORK_DIR}/profile"
+MKARCHISO_WORK="${WORK_DIR}/mkarchiso"
+AIROOTFS="${PROFILE_DIR}/airootfs"
+
 rm -rf "${WORK_DIR}"
-mkdir -p "${CHROOT_DIR}" "${IMAGE_DIR}/live" "${IMAGE_DIR}/boot/grub" "${OUT_DIR}"
+mkdir -p "${WORK_DIR}" "${OUT_DIR}"
 
-log "Bootstrapping Debian Minimal (${CLOSURE_SUITE}) into ${CHROOT_DIR}..."
-debootstrap --arch=amd64 --variant=minbase "${CLOSURE_SUITE}" "${CHROOT_DIR}" "${CLOSURE_MIRROR}"
+# Copy official archiso releng skeleton as clean base
+cp -r /usr/share/archiso/configs/releng "${PROFILE_DIR}"
+rm -f "${PROFILE_DIR}/airootfs/etc/motd"
 
-cat > "${CHROOT_DIR}/etc/apt/sources.list" <<EOF
-deb ${CLOSURE_MIRROR} ${CLOSURE_SUITE} main contrib non-free non-free-firmware
-EOF
+# Replace pacman.conf and packages.x86_64 with Closure OS Minimal Arch manifest
+cp "${REPO_ROOT}/build/pacman.conf" "${PROFILE_DIR}/pacman.conf"
+grep -vE '^\s*(#|$)' "${REPO_ROOT}/build/packages.list" > "${PROFILE_DIR}/packages.x86_64"
 
-mount --bind /dev "${CHROOT_DIR}/dev"
-mount --bind /dev/pts "${CHROOT_DIR}/dev/pts"
-mount -t proc proc "${CHROOT_DIR}/proc"
-mount -t sysfs sysfs "${CHROOT_DIR}/sys"
-mount -t tmpfs tmpfs "${CHROOT_DIR}/run"
+log "Populating ArchISO airootfs with Closure OS branding, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server Mode..."
 
-mapfile -t PKGS < <(grep -vE '^\s*(#|$)' "${REPO_ROOT}/build/packages.list")
-
-log "Installing curated Closure OS packages inside chroot (${#PKGS[@]} entries)..."
-chroot "${CHROOT_DIR}" /bin/bash -e <<CHROOT_APT
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-dpkg --add-architecture i386 || true
-apt-get update
-apt-get install -y --no-install-recommends ${PKGS[*]} || {
-    echo "[Closure-ISO] Retrying package install individually for resilience..."
-    for p in ${PKGS[*]}; do
-        apt-get install -y --no-install-recommends "\$p" || echo "WARN: optional package skipped: \$p"
-    done
-}
-apt-get install -y --no-install-recommends dxvk umu-launcher 2>/dev/null || true
-CHROOT_APT
-
-log "Installing Closure OS branding, 4-group assets, Plymouth, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server OS mode..."
-
-# 1. OS Release & Hostname
-cp "${REPO_ROOT}/os-release/closure-os.conf" "${CHROOT_DIR}/etc/os-release"
-echo "closure-os" > "${CHROOT_DIR}/etc/hostname"
-cat > "${CHROOT_DIR}/etc/hosts" <<EOF
+# 1. OS Release, Hostname, Locale, Pacman Config
+mkdir -p "${AIROOTFS}/etc/pacman.d"
+cp "${REPO_ROOT}/os-release/closure-os.conf" "${AIROOTFS}/etc/os-release"
+cp "${REPO_ROOT}/build/pacman.conf" "${AIROOTFS}/etc/pacman.conf"
+echo "closure-os" > "${AIROOTFS}/etc/hostname"
+cat > "${AIROOTFS}/etc/hosts" <<'EOF'
 127.0.0.1   localhost
-127.0.1.1   closure-os
+::1         localhost
+127.0.1.1   closure-os.localdomain closure-os
 EOF
+echo "en_US.UTF-8 UTF-8" > "${AIROOTFS}/etc/locale.gen"
+echo "LANG=en_US.UTF-8" > "${AIROOTFS}/etc/locale.conf"
 
 # 2. Assets & Official Logo (Taskbar + System-wide hicolor icons)
-mkdir -p "${CHROOT_DIR}/usr/share/closure-os"/{icons,bg,characters,plymouth}
-cp -a "${REPO_ROOT}/build/generated_assets/icons/"* "${CHROOT_DIR}/usr/share/closure-os/icons/"
-cp -a "${REPO_ROOT}/assets/logo/"*.svg "${CHROOT_DIR}/usr/share/closure-os/icons/"
-cp -a "${REPO_ROOT}/build/generated_assets/bg/"* "${CHROOT_DIR}/usr/share/closure-os/bg/"
-cp -a "${REPO_ROOT}/build/generated_assets/characters/"* "${CHROOT_DIR}/usr/share/closure-os/characters/"
-cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"* "${CHROOT_DIR}/usr/share/closure-os/plymouth/"
+mkdir -p "${AIROOTFS}/usr/share/closure-os"/{icons,bg,characters,plymouth}
+cp -a "${REPO_ROOT}/build/generated_assets/icons/"* "${AIROOTFS}/usr/share/closure-os/icons/"
+cp -a "${REPO_ROOT}/assets/logo/"*.svg "${AIROOTFS}/usr/share/closure-os/icons/"
+cp -a "${REPO_ROOT}/build/generated_assets/bg/"* "${AIROOTFS}/usr/share/closure-os/bg/"
+cp -a "${REPO_ROOT}/build/generated_assets/characters/"* "${AIROOTFS}/usr/share/closure-os/characters/"
+cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"* "${AIROOTFS}/usr/share/closure-os/plymouth/"
 
 for sz in 16 24 32 48 64 128 256 512; do
-    mkdir -p "${CHROOT_DIR}/usr/share/icons/hicolor/${sz}x${sz}/apps"
+    mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps"
     cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-${sz}.png" \
-       "${CHROOT_DIR}/usr/share/icons/hicolor/${sz}x${sz}/apps/closure-os.png"
+       "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps/closure-os.png"
 done
-mkdir -p "${CHROOT_DIR}/usr/share/icons/hicolor/scalable/apps"
-cp "${REPO_ROOT}/assets/logo/closure-logo.svg" "${CHROOT_DIR}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
+mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps"
+cp "${REPO_ROOT}/assets/logo/closure-logo.svg" "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
 
-# 3. Plymouth 6-Stage Boot Theme
-PLY_DEST="${CHROOT_DIR}/usr/share/plymouth/themes/closure-boot"
-mkdir -p "${PLY_DEST}"
+# 3. Plymouth 6-Stage Boot Theme & mkinitcpio Hooks
+PLY_DEST="${AIROOTFS}/usr/share/plymouth/themes/closure-boot"
+mkdir -p "${PLY_DEST}" "${AIROOTFS}/etc/plymouth" "${AIROOTFS}/etc/mkinitcpio.conf.d"
 cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.plymouth" "${PLY_DEST}/"
 cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.script" "${PLY_DEST}/"
 cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"*.png "${PLY_DEST}/"
 cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-64.png" "${PLY_DEST}/closure-logo-64.png"
 
+cat > "${AIROOTFS}/etc/plymouth/plymouthd.conf" <<'EOF'
+[Daemon]
+Theme=closure-boot
+ShowDelay=0
+DeviceTimeout=8
+EOF
+
+# Live ArchISO mkinitcpio hook override (includes plymouth + microcode + archiso)
+cat > "${AIROOTFS}/etc/mkinitcpio.conf.d/archiso.conf" <<'EOF'
+HOOKS=(base udev plymouth microcode modconf kms memdisk archiso archiso_loop_mnt block filesystems keyboard)
+COMPRESSION="zstd"
+COMPRESSION_OPTIONS=(-c -T0 --auto-threads=logical --long -6)
+EOF
+
+# Installed SSD persistent mkinitcpio.conf template (used by install-closure-os)
+mkdir -p "${AIROOTFS}/etc/closure-os"
+cat > "${AIROOTFS}/etc/closure-os/mkinitcpio-installed.conf" <<'EOF'
+MODULES=()
+BINARIES=()
+FILES=()
+HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
+COMPRESSION="zstd"
+EOF
+
 # 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Integrated Proton Subsystem)
-mkdir -p "${CHROOT_DIR}/usr/lib/closure-os"/{cardinal,automation,server,auth,ui,compat}
-cp -a "${REPO_ROOT}/src/cardinal/"*.py "${CHROOT_DIR}/usr/lib/closure-os/cardinal/"
-cp -a "${REPO_ROOT}/src/automation/"*.py "${CHROOT_DIR}/usr/lib/closure-os/automation/"
-cp -a "${REPO_ROOT}/src/server/"*.py "${CHROOT_DIR}/usr/lib/closure-os/server/"
-cp -a "${REPO_ROOT}/src/auth/"*.py "${CHROOT_DIR}/usr/lib/closure-os/auth/"
-cp -a "${REPO_ROOT}/src/ui/"*.py "${CHROOT_DIR}/usr/lib/closure-os/ui/"
-cp -a "${REPO_ROOT}/src/compat/"*.py "${CHROOT_DIR}/usr/lib/closure-os/compat/"
-chmod +x "${CHROOT_DIR}/usr/lib/closure-os/"*/*.py
+mkdir -p "${AIROOTFS}/usr/lib/closure-os"/{cardinal,automation,server,auth,ui,compat}
+cp -a "${REPO_ROOT}/src/cardinal/"*.py "${AIROOTFS}/usr/lib/closure-os/cardinal/"
+cp -a "${REPO_ROOT}/src/automation/"*.py "${AIROOTFS}/usr/lib/closure-os/automation/"
+cp -a "${REPO_ROOT}/src/server/"*.py "${AIROOTFS}/usr/lib/closure-os/server/"
+cp -a "${REPO_ROOT}/src/auth/"*.py "${AIROOTFS}/usr/lib/closure-os/auth/"
+cp -a "${REPO_ROOT}/src/ui/"*.py "${AIROOTFS}/usr/lib/closure-os/ui/"
+cp -a "${REPO_ROOT}/src/compat/"*.py "${AIROOTFS}/usr/lib/closure-os/compat/"
+chmod +x "${AIROOTFS}/usr/lib/closure-os/"*/*.py
 
 # 5. Libexec Helpers, Polkit Policies, Desktop Entries, & Integrated OS-Level Proton Subsystem
-mkdir -p "${CHROOT_DIR}/usr/libexec/closure-os" \
-         "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin" \
-         "${CHROOT_DIR}/var/lib/closure-os/proton/runtimes" \
-         "${CHROOT_DIR}/etc/binfmt.d" \
-         "${CHROOT_DIR}/usr/share/polkit-1/actions" \
-         "${CHROOT_DIR}/usr/share/applications"
+mkdir -p "${AIROOTFS}/usr/libexec/closure-os" \
+         "${AIROOTFS}/usr/lib/closure-os/proton/builtin" \
+         "${AIROOTFS}/var/lib/closure-os/proton/runtimes" \
+         "${AIROOTFS}/etc/binfmt.d" \
+         "${AIROOTFS}/usr/share/polkit-1/actions" \
+         "${AIROOTFS}/etc/polkit-1/rules.d" \
+         "${AIROOTFS}/usr/share/applications"
 
-cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
-chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
+cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${AIROOTFS}/usr/libexec/closure-os/heal_core.sh"
+chmod 755 "${AIROOTFS}/usr/libexec/closure-os/heal_core.sh"
 
-cp "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
-chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
+cp "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" "${AIROOTFS}/usr/libexec/closure-os/proton-binfmt-exec"
+chmod 755 "${AIROOTFS}/usr/libexec/closure-os/proton-binfmt-exec"
 
-cp "${REPO_ROOT}/src/server/closure_firewall_helper.sh" "${CHROOT_DIR}/usr/libexec/closure-os/closure-firewall-helper"
-chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/closure-firewall-helper"
+cp "${REPO_ROOT}/src/server/closure_firewall_helper.sh" "${AIROOTFS}/usr/libexec/closure-os/closure-firewall-helper"
+chmod 755 "${AIROOTFS}/usr/libexec/closure-os/closure-firewall-helper"
 
-cp "${REPO_ROOT}/config/polkit/org.closureos.policy" "${CHROOT_DIR}/usr/share/polkit-1/actions/org.closureos.policy"
-cp "${REPO_ROOT}/config/system/binfmt-closure-proton.conf" "${CHROOT_DIR}/etc/binfmt.d/closure-proton.conf"
-cp "${REPO_ROOT}/config/system/closure-proton-handler.desktop" "${CHROOT_DIR}/usr/share/applications/closure-proton-handler.desktop"
-cp "${REPO_ROOT}/config/system/closure-control-hub.desktop" "${CHROOT_DIR}/usr/share/applications/closure-control-hub.desktop"
-cp "${REPO_ROOT}/config/system/closure-installer.desktop" "${CHROOT_DIR}/usr/share/applications/closure-installer.desktop"
+cp "${REPO_ROOT}/config/polkit/org.closureos.policy" "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy"
+cp "${REPO_ROOT}/config/system/binfmt-closure-proton.conf" "${AIROOTFS}/etc/binfmt.d/closure-proton.conf"
+cp "${REPO_ROOT}/config/system/closure-proton-handler.desktop" "${AIROOTFS}/usr/share/applications/closure-proton-handler.desktop"
+cp "${REPO_ROOT}/config/system/closure-control-hub.desktop" "${AIROOTFS}/usr/share/applications/closure-control-hub.desktop"
+cp "${REPO_ROOT}/config/system/closure-installer.desktop" "${AIROOTFS}/usr/share/applications/closure-installer.desktop"
+
+# Ensure Arch wheel group is recognized as Polkit admin
+cat > "${AIROOTFS}/etc/polkit-1/rules.d/49-closure-wheel-admin.rules" <<'EOF'
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-group:wheel"];
+});
+EOF
 
 # Initialize decoupled Proton runtime symlink -> built-in OS Proton slot (updatable independently of OS)
-echo "closure-builtin-wow64-1.0" > "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin/version"
-ln -sfn /usr/lib/closure-os/proton/builtin "${CHROOT_DIR}/var/lib/closure-os/proton/active"
-cat > "${CHROOT_DIR}/var/lib/closure-os/proton/state.json" <<'EOF'
+echo "closure-builtin-wow64-1.0" > "${AIROOTFS}/usr/lib/closure-os/proton/builtin/version"
+ln -sfn /usr/lib/closure-os/proton/builtin "${AIROOTFS}/var/lib/closure-os/proton/active"
+cat > "${AIROOTFS}/var/lib/closure-os/proton/state.json" <<'EOF'
 {
   "decoupled_from_os_updates": true,
   "channel": "ge-proton-stable",
@@ -156,231 +201,258 @@ cat > "${CHROOT_DIR}/var/lib/closure-os/proton/state.json" <<'EOF'
 }
 EOF
 
-# CLI Wrappers
-mkdir -p "${CHROOT_DIR}/usr/local/bin" "${CHROOT_DIR}/opt/closure-os/tests"
-cp "${REPO_ROOT}/build/install-closure-os.sh" "${CHROOT_DIR}/usr/local/bin/install-closure-os"
-chmod 755 "${CHROOT_DIR}/usr/local/bin/install-closure-os"
+# CLI Wrappers & Guest E2E Suite
+mkdir -p "${AIROOTFS}/usr/local/bin" "${AIROOTFS}/opt/closure-os/tests"
+cp "${REPO_ROOT}/build/install-closure-os.sh" "${AIROOTFS}/usr/local/bin/install-closure-os"
+chmod 755 "${AIROOTFS}/usr/local/bin/install-closure-os"
 
-cp "${REPO_ROOT}/src/compat/install_ge_proton.sh" "${CHROOT_DIR}/usr/local/bin/closure-install-proton"
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-install-proton"
+cp "${REPO_ROOT}/src/compat/install_ge_proton.sh" "${AIROOTFS}/usr/local/bin/closure-install-proton"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-install-proton"
 
-cat > "${CHROOT_DIR}/usr/local/bin/closure-installer-gui" <<'EOF'
+cat > "${AIROOTFS}/usr/local/bin/closure-installer-gui" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/ui/closure_installer_gui.py "$@"
 EOF
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-installer-gui"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-installer-gui"
 
-cat > "${CHROOT_DIR}/usr/local/bin/closure-proton" <<'EOF'
+cat > "${AIROOTFS}/usr/local/bin/closure-proton" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_proton_runner.py "$@"
 EOF
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-proton"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-proton"
 
-cat > "${CHROOT_DIR}/usr/local/bin/closure-proton-update" <<'EOF'
+cat > "${AIROOTFS}/usr/local/bin/closure-proton-update" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/compat/proton_updater.py "$@"
 EOF
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-proton-update"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-proton-update"
 
-cat > "${CHROOT_DIR}/usr/local/bin/closure-mode" <<'EOF'
+cat > "${AIROOTFS}/usr/local/bin/closure-mode" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/server/closure_mode.py "$@"
 EOF
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-mode"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-mode"
 
-cat > "${CHROOT_DIR}/usr/local/bin/closure-mcp" <<'EOF'
+cat > "${AIROOTFS}/usr/local/bin/closure-mcp" <<'EOF'
 #!/usr/bin/env bash
 export PYTHONPATH=/usr/lib/closure-os
 exec /usr/bin/python3 -m automation.mcp_server --transport stdio "$@"
 EOF
-chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-mcp"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-mcp"
 
-cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
-chmod 755 "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
+cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
+chmod 755 "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
 
-# Optional offline bundle of GE-Proton into the decoupled slot when CLOSURE_BUNDLE_GE_PROTON=1
-if [[ "${CLOSURE_BUNDLE_GE_PROTON}" == "1" ]]; then
-    log "Bundling latest GE-Proton into decoupled slot /var/lib/closure-os/proton/runtimes/..."
-    chroot "${CHROOT_DIR}" /usr/local/bin/closure-proton-update update || log "WARN: GE-Proton bundle skipped (builtin active)"
-fi
+# 6. Systemd Services, Firstboot Initializer, Timers, & cgroups v2 Slices
+mkdir -p "${AIROOTFS}/etc/systemd/system" \
+         "${AIROOTFS}/etc/systemd/system/multi-user.target.wants" \
+         "${AIROOTFS}/etc/systemd/system/timers.target.wants" \
+         "${AIROOTFS}/etc/systemd/system/sysinit.target.wants" \
+         "${AIROOTFS}/etc/systemd/user/default.target.wants" \
+         "${AIROOTFS}/etc/systemd/user/sockets.target.wants"
 
-# 6. Systemd Services, Timers & cgroups v2 Slices
-cp "${REPO_ROOT}/config/systemd/cardinal-sao.service" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-agentd.service" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-proton-update.service" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-proton-update.timer" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-apps.slice" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-background.slice" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-services.slice" "${CHROOT_DIR}/etc/systemd/system/"
-cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-firstboot-init.service" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/cardinal-sao.service" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-agentd.service" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-proton-update.service" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-proton-update.timer" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-apps.slice" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-background.slice" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-services.slice" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${AIROOTFS}/etc/systemd/system/"
 
-# 7. Dual-Profile Templates, Automation Policy, Browser Memory Saver, TLP, PipeWire, BlueZ, zram, sysctl
-mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,dunst,alacritty,profiles,server}
-cp "${REPO_ROOT}/config/automation/policy.json" "${CHROOT_DIR}/etc/closure-os/agent-policy.json"
+# Enable core system services & default graphical target via ArchISO systemd symlinks
+ln -sfn /usr/lib/systemd/system/graphical.target "${AIROOTFS}/etc/systemd/system/default.target"
+ln -sfn /usr/lib/systemd/system/lightdm.service "${AIROOTFS}/etc/systemd/system/display-manager.service"
+ln -sfn /etc/systemd/system/closure-firstboot-init.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/closure-firstboot-init.service"
+ln -sfn /etc/systemd/system/cardinal-sao.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/cardinal-sao.service"
+ln -sfn /etc/systemd/system/closure-agentd.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/closure-agentd.service"
+ln -sfn /etc/systemd/system/closure-proton-update.timer "${AIROOTFS}/etc/systemd/system/timers.target.wants/closure-proton-update.timer"
+ln -sfn /usr/lib/systemd/system/NetworkManager.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+ln -sfn /usr/lib/systemd/system/tlp.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/tlp.service"
+ln -sfn /usr/lib/systemd/system/bluetooth.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+ln -sfn /usr/lib/systemd/system/systemd-binfmt.service "${AIROOTFS}/etc/systemd/system/sysinit.target.wants/systemd-binfmt.service"
 
-mkdir -p "${CHROOT_DIR}/etc/chromium/policies/managed" "${CHROOT_DIR}/etc/opt/chrome/policies/managed"
-cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/chromium/policies/managed/closure-memory-saver.json"
-cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/opt/chrome/policies/managed/closure-memory-saver.json"
+# Enable PipeWire + WirePlumber user services globally for all accounts
+ln -sfn /usr/lib/systemd/user/pipewire.service "${AIROOTFS}/etc/systemd/user/default.target.wants/pipewire.service"
+ln -sfn /usr/lib/systemd/user/pipewire-pulse.service "${AIROOTFS}/etc/systemd/user/default.target.wants/pipewire-pulse.service"
+ln -sfn /usr/lib/systemd/user/wireplumber.service "${AIROOTFS}/etc/systemd/user/default.target.wants/wireplumber.service"
+ln -sfn /usr/lib/systemd/user/pipewire.socket "${AIROOTFS}/etc/systemd/user/sockets.target.wants/pipewire.socket"
 
-cp "${REPO_ROOT}/config/system/tlp.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-desktop.conf"
-cp "${REPO_ROOT}/config/system/tlp-server.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-server.conf"
-cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${CHROOT_DIR}/etc/closure-os/profiles/99-closure-desktop-sysctl.conf"
-cp "${REPO_ROOT}/config/system/99-closure-server-sysctl.conf" "${CHROOT_DIR}/etc/closure-os/profiles/99-closure-server-sysctl.conf"
-
-cp "${REPO_ROOT}/config/system/tlp.conf" "${CHROOT_DIR}/etc/tlp.conf"
-cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${CHROOT_DIR}/etc/sysctl.d/99-closure-sysctl.conf"
-echo '{"mode": "desktop", "target": "graphical.target"}' > "${CHROOT_DIR}/etc/closure-os/active-mode.json"
-
-mkdir -p "${CHROOT_DIR}/etc/modules-load.d"
-echo "tcp_bbr" > "${CHROOT_DIR}/etc/modules-load.d/closure-bbr.conf"
-
-mkdir -p "${CHROOT_DIR}/etc/ssh/sshd_config.d"
-cp "${REPO_ROOT}/config/server/sshd_config.d/99-closure-hardening.conf" \
-   "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf"
-cp "${REPO_ROOT}/config/server/nftables-closure.conf" \
-   "${CHROOT_DIR}/etc/closure-os/server/nftables-closure.conf"
-cp "${REPO_ROOT}/config/server/nftables-closure.conf" "${CHROOT_DIR}/etc/nftables.conf"
-
-mkdir -p "${CHROOT_DIR}/etc/pipewire/pipewire.conf.d"
-cp "${REPO_ROOT}/config/system/pipewire-closure.conf" "${CHROOT_DIR}/etc/pipewire/pipewire.conf.d/10-closure-audio.conf"
-mkdir -p "${CHROOT_DIR}/etc/wireplumber/wireplumber.conf.d"
-cp "${REPO_ROOT}/config/system/wireplumber-bluetooth.conf" "${CHROOT_DIR}/etc/wireplumber/wireplumber.conf.d/51-closure-bluez.conf"
-mkdir -p "${CHROOT_DIR}/etc/systemd"
-cp "${REPO_ROOT}/config/system/zram-generator.conf" "${CHROOT_DIR}/etc/systemd/zram-generator.conf"
-
-# 8. Desktop UI Configs
-cp "${REPO_ROOT}/config/i3/config" "${CHROOT_DIR}/etc/closure-os/i3/config"
-cp "${REPO_ROOT}/config/picom/picom.conf" "${CHROOT_DIR}/etc/closure-os/picom/picom.conf"
-cp "${REPO_ROOT}/config/rofi/closure.rasi" "${CHROOT_DIR}/etc/closure-os/rofi/closure.rasi"
-cp "${REPO_ROOT}/config/dunst/dunstrc" "${CHROOT_DIR}/etc/closure-os/dunst/dunstrc"
-cp "${REPO_ROOT}/config/alacritty/alacritty.toml" "${CHROOT_DIR}/etc/closure-os/alacritty/alacritty.toml"
-mkdir -p "${CHROOT_DIR}/etc/lightdm"
-cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${CHROOT_DIR}/etc/lightdm/lightdm.conf"
-cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${CHROOT_DIR}/etc/lightdm/lightdm-gtk-greeter.conf"
-
-# 9. Core Integrity Canary & Immutable Golden Backups
-echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf"
-mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os" \
-         "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d" \
-         "${CHROOT_DIR}/var/backups/closure-os-core/etc/binfmt.d" \
-         "${CHROOT_DIR}/var/backups/closure-os-core/usr/share/polkit-1/actions"
-cp -a "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
-cp -a "${CHROOT_DIR}/etc/closure-os/agent-policy.json" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
-cp -a "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
-cp -a "${CHROOT_DIR}/etc/binfmt.d/closure-proton.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/binfmt.d/"
-cp -a "${CHROOT_DIR}/usr/share/polkit-1/actions/org.closureos.policy" "${CHROOT_DIR}/var/backups/closure-os-core/usr/share/polkit-1/actions/"
-
-# 10. Configure Users, Build-Time Syntax Validation, Services, Global PipeWire, Desktop MIME, Plymouth, & Integrity Manifest
-chroot "${CHROOT_DIR}" /bin/bash -e <<'CHROOT_CFG'
-# Build-time zero-syntax-bug gate for all Closure OS Python modules & shell helpers
-python3 -m compileall -q /usr/lib/closure-os
-bash -n /usr/libexec/closure-os/heal_core.sh \
-        /usr/libexec/closure-os/proton-binfmt-exec \
-        /usr/libexec/closure-os/closure-firewall-helper \
-        /usr/local/bin/install-closure-os
-
-groupadd -f sshusers
-if ! id -u closure >/dev/null 2>&1; then
-    useradd -m -s /bin/bash -G sudo,audio,video,netdev,bluetooth,plugdev,sshusers closure
-else
-    usermod -aG sshusers closure
-fi
-echo "closure:closure" | chpasswd
-echo "root:closure" | chpasswd
-echo "closure ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/closure
-chmod 440 /etc/sudoers.d/closure
-
-mkdir -p /run/sshd
-ssh-keygen -A >/dev/null 2>&1 || true
-sshd -t
-
-mkdir -p /home/closure/.config/i3 /home/closure/.config/alacritty /home/closure/.local/share/closure/proton-prefixes/default/pfx
-cp /etc/closure-os/i3/config /home/closure/.config/i3/config
-cp /etc/closure-os/alacritty/alacritty.toml /home/closure/.config/alacritty/alacritty.toml
-chown -R closure:closure /home/closure
-
-systemctl enable cardinal-sao.service || true
-systemctl enable closure-agentd.service || true
-systemctl enable closure-proton-update.timer || true
-systemctl enable systemd-binfmt.service || true
-systemctl enable NetworkManager.service || true
-systemctl enable tlp.service || true
-systemctl enable bluetooth.service || true
-systemctl enable lightdm.service || true
-systemctl enable serial-getty@ttyS0.service || true
-systemctl disable ssh.service || true
-systemctl disable nftables.service || true
-
-# Explicitly enable PipeWire + WirePlumber user services globally for all accounts
-systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service || true
-
-# Update MIME desktop database so .exe files default to integrated Proton handler
-update-desktop-database /usr/share/applications 2>/dev/null || true
-
-mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
-cat > /etc/systemd/system/serial-getty@ttyS0.service.d/e2e-autologin.conf <<'EOF'
+# Serial console autologin for QEMU E2E orchestrator (removed on bare-metal SSD install)
+mkdir -p "${AIROOTFS}/etc/systemd/system/serial-getty@ttyS0.service.d"
+cat > "${AIROOTFS}/etc/systemd/system/serial-getty@ttyS0.service.d/e2e-autologin.conf" <<'EOF'
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty -o '-p -f -- \\u' --noclear --keep-baud 115200,57600,38400,9600 --autologin root %I $TERM
+ExecStart=-/usr/bin/agetty -o '-p -f -- \\u' --noclear --keep-baud 115200,57600,38400,9600 --autologin root %I $TERM
+EOF
+ln -sfn /usr/lib/systemd/system/serial-getty@.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/serial-getty@ttyS0.service"
+
+# Sudoers (Terminal is unrestricted supreme admin access for wheel group + live closure user)
+mkdir -p "${AIROOTFS}/etc/sudoers.d"
+cat > "${AIROOTFS}/etc/sudoers.d/closure" <<'EOF'
+%wheel ALL=(ALL:ALL) ALL
+closure ALL=(ALL:ALL) NOPASSWD: ALL
 EOF
 
-if command -v plymouth-set-default-theme >/dev/null 2>&1; then
-    plymouth-set-default-theme closure-boot || true
-fi
-update-initramfs -u -k all || true
+# 7. Dual-Profile Templates, Automation Policy, Browser Memory Saver, TLP, PipeWire, BlueZ, zram, sysctl
+mkdir -p "${AIROOTFS}/etc/closure-os"/{i3,picom,rofi,dunst,alacritty,profiles,server}
+cp "${REPO_ROOT}/config/automation/policy.json" "${AIROOTFS}/etc/closure-os/agent-policy.json"
 
-sha256sum \
-    /etc/closure-os/cardinal-canary.conf \
-    /etc/closure-os/agent-policy.json \
-    /etc/closure-os/profiles/99-closure-desktop-sysctl.conf \
-    /etc/closure-os/profiles/99-closure-server-sysctl.conf \
-    /etc/ssh/sshd_config.d/99-closure-hardening.conf \
-    /etc/binfmt.d/closure-proton.conf \
-    /usr/share/polkit-1/actions/org.closureos.policy \
-    /etc/os-release \
-    > /etc/closure-os/core-integrity.sha256
+mkdir -p "${AIROOTFS}/etc/chromium/policies/managed" "${AIROOTFS}/etc/opt/chrome/policies/managed"
+cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${AIROOTFS}/etc/chromium/policies/managed/closure-memory-saver.json"
+cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${AIROOTFS}/etc/opt/chrome/policies/managed/closure-memory-saver.json"
 
-apt-get clean
-rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-CHROOT_CFG
+cp "${REPO_ROOT}/config/system/tlp.conf" "${AIROOTFS}/etc/closure-os/profiles/tlp-desktop.conf"
+cp "${REPO_ROOT}/config/system/tlp-server.conf" "${AIROOTFS}/etc/closure-os/profiles/tlp-server.conf"
+cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${AIROOTFS}/etc/closure-os/profiles/99-closure-desktop-sysctl.conf"
+cp "${REPO_ROOT}/config/system/99-closure-server-sysctl.conf" "${AIROOTFS}/etc/closure-os/profiles/99-closure-server-sysctl.conf"
 
-cleanup_mounts
+mkdir -p "${AIROOTFS}/etc/sysctl.d"
+cp "${REPO_ROOT}/config/system/tlp.conf" "${AIROOTFS}/etc/tlp.conf"
+cp "${REPO_ROOT}/config/system/99-closure-sysctl.conf" "${AIROOTFS}/etc/sysctl.d/99-closure-sysctl.conf"
+echo '{"mode": "desktop", "target": "graphical.target"}' > "${AIROOTFS}/etc/closure-os/active-mode.json"
 
-log "Copying Linux kernel & initramfs to ISO live directory..."
-KERNEL_IMG="$(ls -1 "${CHROOT_DIR}"/boot/vmlinuz-* | sort -V | tail -n1)"
-INITRD_IMG="$(ls -1 "${CHROOT_DIR}"/boot/initrd.img-* | sort -V | tail -n1)"
-cp "${KERNEL_IMG}" "${IMAGE_DIR}/live/vmlinuz"
-cp "${INITRD_IMG}" "${IMAGE_DIR}/live/initrd.img"
+mkdir -p "${AIROOTFS}/etc/modules-load.d"
+echo "tcp_bbr" > "${AIROOTFS}/etc/modules-load.d/closure-bbr.conf"
 
-log "Compressing root filesystem into SquashFS (zstd)..."
-mksquashfs "${CHROOT_DIR}" "${IMAGE_DIR}/live/filesystem.squashfs" \
-    -comp zstd -Xcompression-level 6 -noappend -e boot
+mkdir -p "${AIROOTFS}/etc/ssh/sshd_config.d"
+cp "${REPO_ROOT}/config/server/sshd_config.d/99-closure-hardening.conf" \
+   "${AIROOTFS}/etc/ssh/sshd_config.d/99-closure-hardening.conf"
+cp "${REPO_ROOT}/config/server/nftables-closure.conf" \
+   "${AIROOTFS}/etc/closure-os/server/nftables-closure.conf"
+cp "${REPO_ROOT}/config/server/nftables-closure.conf" "${AIROOTFS}/etc/nftables.conf"
 
-cat > "${IMAGE_DIR}/boot/grub/grub.cfg" <<'EOF'
+mkdir -p "${AIROOTFS}/etc/pipewire/pipewire.conf.d"
+cp "${REPO_ROOT}/config/system/pipewire-closure.conf" "${AIROOTFS}/etc/pipewire/pipewire.conf.d/10-closure-audio.conf"
+mkdir -p "${AIROOTFS}/etc/wireplumber/wireplumber.conf.d"
+cp "${REPO_ROOT}/config/system/wireplumber-bluetooth.conf" "${AIROOTFS}/etc/wireplumber/wireplumber.conf.d/51-closure-bluez.conf"
+mkdir -p "${AIROOTFS}/etc/systemd"
+cp "${REPO_ROOT}/config/system/zram-generator.conf" "${AIROOTFS}/etc/systemd/zram-generator.conf"
+
+# 8. Desktop UI Configs
+cp "${REPO_ROOT}/config/i3/config" "${AIROOTFS}/etc/closure-os/i3/config"
+cp "${REPO_ROOT}/config/picom/picom.conf" "${AIROOTFS}/etc/closure-os/picom/picom.conf"
+cp "${REPO_ROOT}/config/rofi/closure.rasi" "${AIROOTFS}/etc/closure-os/rofi/closure.rasi"
+cp "${REPO_ROOT}/config/dunst/dunstrc" "${AIROOTFS}/etc/closure-os/dunst/dunstrc"
+cp "${REPO_ROOT}/config/alacritty/alacritty.toml" "${AIROOTFS}/etc/closure-os/alacritty/alacritty.toml"
+mkdir -p "${AIROOTFS}/etc/lightdm"
+cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${AIROOTFS}/etc/lightdm/lightdm.conf"
+cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${AIROOTFS}/etc/lightdm/lightdm-gtk-greeter.conf"
+
+# 9. Core Integrity Canary, Immutable Golden Backups, & Golden SHA-256 Manifest
+echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${AIROOTFS}/etc/closure-os/cardinal-canary.conf"
+mkdir -p "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os" \
+         "${AIROOTFS}/var/backups/closure-os-core/etc/ssh/sshd_config.d" \
+         "${AIROOTFS}/var/backups/closure-os-core/etc/binfmt.d" \
+         "${AIROOTFS}/var/backups/closure-os-core/usr/share/polkit-1/actions"
+cp -a "${AIROOTFS}/etc/closure-os/cardinal-canary.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/"
+cp -a "${AIROOTFS}/etc/closure-os/agent-policy.json" "${AIROOTFS}/var/backups/closure-os-core/etc/closure-os/"
+cp -a "${AIROOTFS}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
+cp -a "${AIROOTFS}/etc/binfmt.d/closure-proton.conf" "${AIROOTFS}/var/backups/closure-os-core/etc/binfmt.d/"
+cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}/var/backups/closure-os-core/usr/share/polkit-1/actions/"
+
+(
+    cd "${AIROOTFS}"
+    sha256sum \
+        etc/closure-os/cardinal-canary.conf \
+        etc/closure-os/agent-policy.json \
+        etc/closure-os/profiles/99-closure-desktop-sysctl.conf \
+        etc/closure-os/profiles/99-closure-server-sysctl.conf \
+        etc/ssh/sshd_config.d/99-closure-hardening.conf \
+        etc/binfmt.d/closure-proton.conf \
+        usr/share/polkit-1/actions/org.closureos.policy \
+        etc/os-release \
+        | sed 's|  |  /|' > "${AIROOTFS}/etc/closure-os/core-integrity.sha256"
+)
+
+# 10. Configure GRUB (UEFI) & Syslinux (BIOS) Boot Entries for linux-zen
+cat > "${PROFILE_DIR}/grub/grub.cfg" <<'EOF'
 set default=0
 set timeout=3
 set color_normal=white/black
 set color_highlight=white/red
 
-menuentry "Closure OS 1.0 (PRTS-Crimson) — Workstation Live / Install" {
-    linux /live/vmlinuz boot=live components quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /live/initrd.img
+menuentry "Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install" {
+    set gfxpayload=keep
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 
 menuentry "Closure OS 1.0 — Headless Server Mode (multi-user.target)" {
-    linux /live/vmlinuz boot=live components systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /live/initrd.img
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 
 menuentry "Closure OS 1.0 — Safe Graphics & Verbose Diagnostics" {
-    linux /live/vmlinuz boot=live components nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /live/initrd.img
+    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
 }
 EOF
 
-log "Building hybrid BIOS + UEFI bootable ISO -> ${OUT_DIR}/${ISO_NAME}..."
-grub-mkrescue -o "${OUT_DIR}/${ISO_NAME}" "${IMAGE_DIR}" \
-    -- -volid "CLOSURE_OS_1_0"
+cat > "${PROFILE_DIR}/syslinux/archiso_sys-linux.cfg" <<'EOF'
+DEFAULT closure_workstation
+TIMEOUT 30
+PROMPT 0
+
+LABEL closure_workstation
+MENU LABEL Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install
+LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
+INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+
+LABEL closure_server
+MENU LABEL Closure OS 1.0 — Headless Server Mode (multi-user.target)
+LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
+INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+
+LABEL closure_safe
+MENU LABEL Closure OS 1.0 — Safe Graphics & Verbose Diagnostics
+LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
+INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
+APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
+EOF
+
+# 11. Write Closure OS ArchISO profiledef.sh
+cat > "${PROFILE_DIR}/profiledef.sh" <<EOF
+#!/usr/bin/env bash
+iso_name="closure-os"
+iso_label="CLOSURE_OS_1_0"
+iso_publisher="Closure OS <https://github.com/ArcVielLouvent/closureOS>"
+iso_application="Closure OS ${CLOSURE_VERSION} (PRTS-Crimson) — Arch Linux Minimal"
+iso_version="${CLOSURE_VERSION}"
+install_dir="arch"
+buildmodes=('iso')
+bootmodes=('bios.syslinux.mbr' 'bios.syslinux.eltorito' 'uefi-ia32.grub.esp' 'uefi-x64.grub.esp' 'uefi-ia32.grub.eltorito' 'uefi-x64.grub.eltorito')
+arch="x86_64"
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '6' '-b' '1M')
+bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
+file_permissions=(
+  ["/etc/sudoers.d/closure"]="0:0:440"
+  ["/usr/libexec/closure-os/heal_core.sh"]="0:0:755"
+  ["/usr/libexec/closure-os/proton-binfmt-exec"]="0:0:755"
+  ["/usr/libexec/closure-os/closure-firewall-helper"]="0:0:755"
+  ["/usr/local/bin/install-closure-os"]="0:0:755"
+  ["/usr/local/bin/closure-installer-gui"]="0:0:755"
+  ["/usr/local/bin/closure-proton"]="0:0:755"
+  ["/usr/local/bin/closure-proton-update"]="0:0:755"
+  ["/usr/local/bin/closure-install-proton"]="0:0:755"
+  ["/usr/local/bin/closure-mode"]="0:0:755"
+  ["/usr/local/bin/closure-mcp"]="0:0:755"
+  ["/opt/closure-os/tests/guest_e2e_suite.py"]="0:0:755"
+)
+EOF
+
+log "Building hybrid BIOS + UEFI ArchISO via mkarchiso -> ${OUT_DIR}/${ISO_NAME}..."
+mkarchiso -v -w "${MKARCHISO_WORK}" -o "${OUT_DIR}" "${PROFILE_DIR}"
+
+BUILT_ISO="$(ls -1t "${OUT_DIR}"/closure-os-*.iso | head -n1)"
+if [[ "${BUILT_ISO}" != "${OUT_DIR}/${ISO_NAME}" ]]; then
+    mv -f "${BUILT_ISO}" "${OUT_DIR}/${ISO_NAME}"
+fi
 
 (
     cd "${OUT_DIR}"
@@ -388,4 +460,4 @@ grub-mkrescue -o "${OUT_DIR}/${ISO_NAME}" "${IMAGE_DIR}" \
     ls -lh "${ISO_NAME}" "${ISO_NAME}.sha256"
 )
 
-log "Build complete! Hybrid bootable ISO ready at ${OUT_DIR}/${ISO_NAME}"
+log "Build complete! Arch Linux Minimal hybrid bootable ISO ready at ${OUT_DIR}/${ISO_NAME}"

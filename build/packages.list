@@ -1,48 +1,50 @@
-# Closure OS — Curated Minimal Debian Package Manifest
-# Zero bloatware (no snapd, no telemetry, no heavy DE daemons)
+# Closure OS — Curated Minimal Arch Linux Package Manifest ([core], [extra], [multilib])
+# Zero bloatware (no snapd, no telemetry, no heavy DE daemons, zero AUR build dependencies)
 # Dual-Profile Workstation + Hardened Server OS + Integrated Proton + Zero-Terminal GUI + MCP Automation
 
-# Core Kernel, Live Boot, zram (systemd-zram-generator), & Firmware
-linux-image-amd64
-live-boot
-systemd-sysv
-systemd-zram-generator
+# Core Kernel (Linux-Zen 6.14+ with NTSYNC, cgroups v2, PSI), Live ArchISO, zram, & Firmware
+base
+linux-zen
+linux-firmware
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+grub
+efibootmgr
+dosfstools
+e2fsprogs
+parted
+squashfs-tools
+arch-install-scripts
+zram-generator
 dbus
-dbus-x11
-udev
-kmod
 sudo
-polkitd
-pkexec
-lxpolkit
-locales
+polkit
+polkit-gnome
 ca-certificates
 curl
 wget
 gnupg
-dosfstools
-parted
-e2fsprogs
-grub-pc-bin
-grub-efi-amd64-bin
-efibootmgr
-binfmt-support
 desktop-file-utils
 udisks2
 gvfs
-gvfs-backends
-gvfs-fuse
+gvfs-mtp
+rsync
 
 # Boot Animation (Plymouth 6-Stage) & Stage 7 Auth Display Manager
 plymouth
-plymouth-themes
 lightdm
 lightdm-gtk-greeter
-xorg
-xserver-xorg-video-all
-xserver-xorg-input-all
-x11-xserver-utils
-xvfb
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xset
+xorg-server-xvfb
+xf86-video-amdgpu
+xf86-video-ati
+xf86-video-vesa
+xf86-input-libinput
 xdotool
 scrot
 
@@ -51,67 +53,69 @@ i3-wm
 picom
 rofi
 dunst
-libnotify-bin
+libnotify
 feh
 alacritty
 pcmanfm
-network-manager-gnome
+network-manager-applet
 blueman
 pavucontrol
 arandr
 brightnessctl
 chromium
-firefox-esr
-fonts-jetbrains-mono
-fonts-dejavu-core
+firefox
+ttf-jetbrains-mono
+ttf-dejavu
 adwaita-icon-theme
 hicolor-icon-theme
 
 # Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, Control Hub, Installer, HUD, Auth, Companion)
-python3
-python3-gi
-python3-gi-cairo
-gir1.2-gtk-3.0
-python3-pil
-python3-psutil
-python3-pam
-librsvg2-bin
+python
+python-gobject
+python-cairo
+gtk3
+python-pillow
+python-psutil
+librsvg
 
 # Audio (PipeWire), Bluetooth (BlueZ), Networking (Wi-Fi), Camera (V4L2), Power (TLP)
 pipewire
 pipewire-pulse
 pipewire-alsa
+pipewire-jack
 wireplumber
-libspa-0.2-bluetooth
-pulseaudio-utils
 alsa-utils
 bluez
-network-manager
-wireless-tools
+bluez-utils
+networkmanager
 iw
-wpasupplicant
+wpa_supplicant
 tlp
 tlp-rdw
 acpi
 v4l-utils
 
-# Dual-Profile Server OS Stack (Hardened SSH, nftables Firewall, Fail2ban, Networking Tools)
-openssh-server
+# Dual-Profile Server OS Stack (Hardened OpenSSH, nftables Firewall, Fail2ban, Networking Tools)
+openssh
 nftables
 fail2ban
 iproute2
-unattended-upgrades
+pacman-contrib
 
-# Integrated OS-Level Proton / Windows Compatibility Base Layer (Vulkan/Mesa RADV + WoW64)
+# Integrated OS-Level Proton / Windows Compatibility Base Layer (Multilib Vulkan/Mesa RADV + WoW64)
 wine
-wine64
-mesa-vulkan-drivers
+mesa
+vulkan-radeon
+lib32-mesa
+lib32-vulkan-radeon
+vulkan-icd-loader
+lib32-vulkan-icd-loader
 vulkan-tools
 
 # E2E Diagnostics & Stress Validation Tools
 stress-ng
-procps
+procps-ng
 pciutils
 usbutils
-rfkill
 jq
+util-linux
