@@ -1,0 +1,26 @@
+[Unit]
+Description=Cardinal SAO — Closure OS Autonomous Core System Supervisor
+Documentation=https://github.com/ArcVielLouvent/closureOS
+After=local-fs.target systemd-journald.service dbus.service
+Wants=systemd-journald.service
+
+[Service]
+Type=simple
+Slice=system.slice
+ExecStart=/usr/bin/python3 -m cardinal.cardinal_daemon
+Environment=PYTHONPATH=/usr/lib/closure-os
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=2s
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=4
+MemoryLow=32M
+MemoryHigh=128M
+MemoryMax=192M
+CPUWeight=150
+RuntimeDirectory=cardinal
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

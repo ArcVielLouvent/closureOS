@@ -1,0 +1,9 @@
+[Unit]
+Description=Closure OS Desktop User Applications Slice (cgroups v2 Managed)
+Before=slices.target
+
+[Slice]
+CPUWeight=100
+MemoryHigh=6500M
+MemoryMax=7400M
+IOWeight=100
