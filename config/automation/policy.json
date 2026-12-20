@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "mode": "enforce",
   "audit_log": "/var/log/closure-agentd-audit.jsonl",
   "bind_loopback_only": true,
@@ -11,18 +11,21 @@
     "cardinal.verify_integrity",
     "cardinal.heal",
     "cardinal.heal_core",
+    "cardinal.gaming_mode",
     "service.control",
     "mode.get",
     "mode.switch",
     "exec.safe_command",
     "ui.automate",
     "proton.probe",
+    "proton.update_status",
     "wine.probe",
     "server.network_status"
   ],
   "allowed_heal_fault_types": [
     "unit",
     "file",
+    "package",
     "cache",
     "ui",
     "app",

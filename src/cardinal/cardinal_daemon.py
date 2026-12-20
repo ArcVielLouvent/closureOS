@@ -2,11 +2,12 @@
 """
 Cardinal SAO Main Event-Driven Daemon for Closure OS.
 Provides full-spectrum autonomous self-healing across the ENTIRE OS:
-  - Core OS units, files, & kernel PSI containment
+  - Core OS units, files, Debian package integrity (`dpkg`), & kernel PSI containment
   - Server OS units (SSH, nftables, fail2ban)
-  - Desktop UI widgets (Dock, HUD, Companion, Picom)
+  - Gaming Mode (`cgroup.freeze` on `closure-background.slice`)
+  - Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
   - Native Linux applications (with unsaved-data whitelist protection)
-  - Proton isolated prefixes (stale lock/shader cache cleanup & isolated wineserver recovery)
+  - Integrated Proton isolated prefixes (stale lock/shader cache cleanup & isolated wineserver recovery)
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from .config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
     FULL_SPECTRUM_SELF_HEALING,
+    PACKAGE_SELF_HEALING,
     PROTON_PREFIX_SELF_HEALING,
     UI_LAYER_SELF_HEALING,
 )
@@ -55,14 +57,17 @@ class CardinalDaemon:
         return {
             "service": "cardinal-sao",
             "status": self.status,
+            "gaming_mode": self.containment.gaming_mode,
             "uptime_sec": round(time.time() - self.started_at, 1),
             "policy": {
                 "full_spectrum_self_healing": FULL_SPECTRUM_SELF_HEALING,
                 "core_os_self_healing": True,
+                "package_self_healing": PACKAGE_SELF_HEALING,
                 "server_service_self_healing": True,
                 "desktop_ui_self_healing": UI_LAYER_SELF_HEALING,
                 "linux_app_self_healing": APP_LAYER_SELF_HEALING,
                 "proton_prefix_self_healing": PROTON_PREFIX_SELF_HEALING,
+                "cgroup_freeze_supported": True,
                 "unsaved_data_whitelist_enabled": True,
             },
             "cgroup_v2": self.containment.is_cgroup_v2_active(),
@@ -189,6 +194,16 @@ class CardinalDaemon:
             elif cmd == "verify_integrity":
                 rep = self.integrity.verify()
                 resp = {"healthy": rep.healthy, "checked": rep.checked, "corrupted": rep.corrupted, "missing": rep.missing}
+            elif cmd == "gaming_mode":
+                resp = self.containment.set_gaming_mode(bool(req.get("enabled", True)))
+                self._record_event({"gaming_mode": resp.get("gaming_mode")})
+                self._persist_state()
+            elif cmd == "freeze":
+                act = self.containment.freeze_slice(str(req.get("slice", self.cfg.background_slice)))
+                resp = {"slice": act.slice_name, "action": act.action, "applied": act.applied, "reason": act.reason}
+            elif cmd == "unfreeze":
+                act = self.containment.unfreeze_slice(str(req.get("slice", self.cfg.background_slice)))
+                resp = {"slice": act.slice_name, "action": act.action, "applied": act.applied, "reason": act.reason}
             else:
                 resp = {"error": f"Unknown command: {cmd}"}
             writer.write((json.dumps(resp) + "\n").encode("utf-8"))

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Closure OS — Deterministic Hybrid BIOS + UEFI Bootable ISO Builder
-# Builds a complete live/installable Debian-based Closure OS ISO ready for real hardware
-# (Lenovo IdeaPad 330-14AST), Proton-first Windows compatibility, Full-Spectrum Cardinal SAO
-# Self-Healing (OS + UI + Apps + Server + Proton), MCP Tool Calling, and QEMU E2E CI.
+# Integrates:
+#   - Built-in OS-Level Proton Subsystem (binfmt_misc + MIME + Decoupled Atomic Updater)
+#   - Full-Spectrum Cardinal SAO Self-Healing (OS, dpkg, Server, UI, Apps, Proton, cgroup.freeze)
+#   - Pitch Black & Crimson UI (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst, 4-Tab Control Hub)
+#   - 9-Profile Browser Memory Saver Policy + Focus Prioritizer
+#   - Global PipeWire + BlueZ + TLP + Dual-Profile Server OS Mode + MCP Tool-Calling Daemon
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,7 +75,7 @@ apt-get install -y --no-install-recommends ${PKGS[*]} || {
 apt-get install -y --no-install-recommends dxvk umu-launcher 2>/dev/null || true
 CHROOT_APT
 
-log "Installing Closure OS branding, 4-group assets, Plymouth, Full-Spectrum Cardinal SAO, Proton layer, MCP Agent, & Server OS mode..."
+log "Installing Closure OS branding, 4-group assets, Plymouth, Cardinal SAO, Integrated Proton, MCP Agent, UI & Server OS mode..."
 
 # 1. OS Release & Hostname
 cp "${REPO_ROOT}/os-release/closure-os.conf" "${CHROOT_DIR}/etc/os-release"
@@ -106,7 +109,7 @@ cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.script" "${PLY_DEST}/"
 cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"*.png "${PLY_DEST}/"
 cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-64.png" "${PLY_DEST}/closure-logo-64.png"
 
-# 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Proton Compat)
+# 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Integrated Proton Subsystem)
 mkdir -p "${CHROOT_DIR}/usr/lib/closure-os"/{cardinal,automation,server,auth,ui,compat}
 cp -a "${REPO_ROOT}/src/cardinal/"*.py "${CHROOT_DIR}/usr/lib/closure-os/cardinal/"
 cp -a "${REPO_ROOT}/src/automation/"*.py "${CHROOT_DIR}/usr/lib/closure-os/automation/"
@@ -116,11 +119,37 @@ cp -a "${REPO_ROOT}/src/ui/"*.py "${CHROOT_DIR}/usr/lib/closure-os/ui/"
 cp -a "${REPO_ROOT}/src/compat/"*.py "${CHROOT_DIR}/usr/lib/closure-os/compat/"
 chmod +x "${CHROOT_DIR}/usr/lib/closure-os/"*/*.py
 
-mkdir -p "${CHROOT_DIR}/usr/libexec/closure-os" "${CHROOT_DIR}/opt/closure-os/proton"
+# 5. Libexec Helpers & Integrated OS-Level Proton Subsystem (binfmt_misc + MIME + Decoupled State Tree)
+mkdir -p "${CHROOT_DIR}/usr/libexec/closure-os" \
+         "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin" \
+         "${CHROOT_DIR}/var/lib/closure-os/proton/runtimes" \
+         "${CHROOT_DIR}/etc/binfmt.d" \
+         "${CHROOT_DIR}/usr/share/applications"
+
 cp "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
 chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/heal_core.sh"
 
-# CLI Wrappers (install-closure-os, closure-mode, closure-mcp, closure-proton, closure-install-proton)
+cp "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
+chmod 755 "${CHROOT_DIR}/usr/libexec/closure-os/proton-binfmt-exec"
+
+cp "${REPO_ROOT}/config/system/binfmt-closure-proton.conf" "${CHROOT_DIR}/etc/binfmt.d/closure-proton.conf"
+cp "${REPO_ROOT}/config/system/closure-proton-handler.desktop" "${CHROOT_DIR}/usr/share/applications/closure-proton-handler.desktop"
+
+# Initialize decoupled Proton runtime symlink -> built-in OS Proton slot (updatable independently of OS)
+echo "closure-builtin-wow64-1.0" > "${CHROOT_DIR}/usr/lib/closure-os/proton/builtin/version"
+ln -sfn /usr/lib/closure-os/proton/builtin "${CHROOT_DIR}/var/lib/closure-os/proton/active"
+cat > "${CHROOT_DIR}/var/lib/closure-os/proton/state.json" <<'EOF'
+{
+  "decoupled_from_os_updates": true,
+  "channel": "ge-proton-stable",
+  "active_version": "builtin",
+  "previous_version": null,
+  "last_checked_at": null,
+  "last_updated_at": null
+}
+EOF
+
+# CLI Wrappers
 mkdir -p "${CHROOT_DIR}/usr/local/bin" "${CHROOT_DIR}/opt/closure-os/tests"
 cp "${REPO_ROOT}/build/install-closure-os.sh" "${CHROOT_DIR}/usr/local/bin/install-closure-os"
 chmod 755 "${CHROOT_DIR}/usr/local/bin/install-closure-os"
@@ -133,6 +162,12 @@ cat > "${CHROOT_DIR}/usr/local/bin/closure-proton" <<'EOF'
 exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_proton_runner.py "$@"
 EOF
 chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-proton"
+
+cat > "${CHROOT_DIR}/usr/local/bin/closure-proton-update" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/compat/proton_updater.py "$@"
+EOF
+chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-proton-update"
 
 cat > "${CHROOT_DIR}/usr/local/bin/closure-mode" <<'EOF'
 #!/usr/bin/env bash
@@ -150,22 +185,30 @@ chmod 755 "${CHROOT_DIR}/usr/local/bin/closure-mcp"
 cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
 chmod 755 "${CHROOT_DIR}/opt/closure-os/tests/guest_e2e_suite.py"
 
-# Optional offline bundle of GE-Proton inside the ISO when CLOSURE_BUNDLE_GE_PROTON=1
+# Optional offline bundle of GE-Proton into the decoupled slot when CLOSURE_BUNDLE_GE_PROTON=1
 if [[ "${CLOSURE_BUNDLE_GE_PROTON}" == "1" ]]; then
-    log "Bundling latest GE-Proton runtime into /opt/closure-os/proton/current..."
-    chroot "${CHROOT_DIR}" /usr/local/bin/closure-install-proton || log "WARN: GE-Proton bundle skipped (fallback active)"
+    log "Bundling latest GE-Proton into decoupled slot /var/lib/closure-os/proton/runtimes/..."
+    chroot "${CHROOT_DIR}" /usr/local/bin/closure-proton-update update || log "WARN: GE-Proton bundle skipped (builtin active)"
 fi
 
-# 5. Systemd Services & cgroups v2 Slices
+# 6. Systemd Services, Timers & cgroups v2 Slices
 cp "${REPO_ROOT}/config/systemd/cardinal-sao.service" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-agentd.service" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-proton-update.service" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-proton-update.timer" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-apps.slice" "${CHROOT_DIR}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-background.slice" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-services.slice" "${CHROOT_DIR}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${CHROOT_DIR}/etc/systemd/system/"
 
-# 6. Dual-Profile Templates (Desktop + Server), Automation Policy, TLP, PipeWire, BlueZ, zram, sysctl
-mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,alacritty,profiles,server}
+# 7. Dual-Profile Templates, Automation Policy, Browser Memory Saver, TLP, PipeWire, BlueZ, zram, sysctl
+mkdir -p "${CHROOT_DIR}/etc/closure-os"/{i3,picom,rofi,dunst,alacritty,profiles,server}
 cp "${REPO_ROOT}/config/automation/policy.json" "${CHROOT_DIR}/etc/closure-os/agent-policy.json"
+
+# Managed 9-Profile Browser Memory Saver policies (Chromium + Google Chrome)
+mkdir -p "${CHROOT_DIR}/etc/chromium/policies/managed" "${CHROOT_DIR}/etc/opt/chrome/policies/managed"
+cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/chromium/policies/managed/closure-memory-saver.json"
+cp "${REPO_ROOT}/config/browser/closure-memory-saver.json" "${CHROOT_DIR}/etc/opt/chrome/policies/managed/closure-memory-saver.json"
 
 cp "${REPO_ROOT}/config/system/tlp.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-desktop.conf"
 cp "${REPO_ROOT}/config/system/tlp-server.conf" "${CHROOT_DIR}/etc/closure-os/profiles/tlp-server.conf"
@@ -193,23 +236,24 @@ cp "${REPO_ROOT}/config/system/wireplumber-bluetooth.conf" "${CHROOT_DIR}/etc/wi
 mkdir -p "${CHROOT_DIR}/etc/systemd"
 cp "${REPO_ROOT}/config/system/zram-generator.conf" "${CHROOT_DIR}/etc/systemd/zram-generator.conf"
 
-# 7. Desktop UI Configs
+# 8. Desktop UI Configs
 cp "${REPO_ROOT}/config/i3/config" "${CHROOT_DIR}/etc/closure-os/i3/config"
 cp "${REPO_ROOT}/config/picom/picom.conf" "${CHROOT_DIR}/etc/closure-os/picom/picom.conf"
 cp "${REPO_ROOT}/config/rofi/closure.rasi" "${CHROOT_DIR}/etc/closure-os/rofi/closure.rasi"
+cp "${REPO_ROOT}/config/dunst/dunstrc" "${CHROOT_DIR}/etc/closure-os/dunst/dunstrc"
 cp "${REPO_ROOT}/config/alacritty/alacritty.toml" "${CHROOT_DIR}/etc/closure-os/alacritty/alacritty.toml"
 mkdir -p "${CHROOT_DIR}/etc/lightdm"
 cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${CHROOT_DIR}/etc/lightdm/lightdm.conf"
 cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${CHROOT_DIR}/etc/lightdm/lightdm-gtk-greeter.conf"
 
-# 8. Core Integrity Canary & Golden Backup for Cardinal SAO Self-Healing Verification
+# 9. Core Integrity Canary & Golden Backup
 echo "CLOSURE_CARDINAL_CANARY=INTACT_V1" > "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf"
 mkdir -p "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d"
 cp -a "${CHROOT_DIR}/etc/closure-os/cardinal-canary.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
 cp -a "${CHROOT_DIR}/etc/closure-os/agent-policy.json" "${CHROOT_DIR}/var/backups/closure-os-core/etc/closure-os/"
 cp -a "${CHROOT_DIR}/etc/ssh/sshd_config.d/99-closure-hardening.conf" "${CHROOT_DIR}/var/backups/closure-os-core/etc/ssh/sshd_config.d/"
 
-# 9. Configure Users, Groups, SSH Host Keys, Services, Plymouth, & Integrity Manifest
+# 10. Configure Users, Services, Global PipeWire User Services, Desktop MIME, Plymouth, & Integrity Manifest
 chroot "${CHROOT_DIR}" /bin/bash -e <<'CHROOT_CFG'
 groupadd -f sshusers
 if ! id -u closure >/dev/null 2>&1; then
@@ -231,8 +275,11 @@ cp /etc/closure-os/i3/config /home/closure/.config/i3/config
 cp /etc/closure-os/alacritty/alacritty.toml /home/closure/.config/alacritty/alacritty.toml
 chown -R closure:closure /home/closure
 
+# Enable core system services & decoupled Proton weekly update timer
 systemctl enable cardinal-sao.service || true
 systemctl enable closure-agentd.service || true
+systemctl enable closure-proton-update.timer || true
+systemctl enable systemd-binfmt.service || true
 systemctl enable NetworkManager.service || true
 systemctl enable tlp.service || true
 systemctl enable bluetooth.service || true
@@ -240,6 +287,12 @@ systemctl enable lightdm.service || true
 systemctl enable serial-getty@ttyS0.service || true
 systemctl disable ssh.service || true
 systemctl disable nftables.service || true
+
+# Explicitly enable PipeWire + WirePlumber user services globally for all accounts
+systemctl --global enable pipewire.service pipewire-pulse.service wireplumber.service || true
+
+# Update MIME desktop database so .exe files default to integrated Proton handler
+update-desktop-database /usr/share/applications 2>/dev/null || true
 
 mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
 cat > /etc/systemd/system/serial-getty@ttyS0.service.d/e2e-autologin.conf <<'EOF'
@@ -259,6 +312,7 @@ sha256sum \
     /etc/closure-os/profiles/99-closure-desktop-sysctl.conf \
     /etc/closure-os/profiles/99-closure-server-sysctl.conf \
     /etc/ssh/sshd_config.d/99-closure-hardening.conf \
+    /etc/binfmt.d/closure-proton.conf \
     /etc/os-release \
     > /etc/closure-os/core-integrity.sha256
 

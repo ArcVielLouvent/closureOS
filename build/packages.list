@@ -1,6 +1,6 @@
 # Closure OS — Curated Minimal Debian Package Manifest
 # Zero bloatware (no snapd, no telemetry, no heavy DE daemons)
-# Dual-Profile Workstation + Hardened Server OS + MCP Tool-Calling Automation
+# Dual-Profile Workstation + Hardened Server OS + Integrated Proton + MCP Automation
 
 # Core Kernel, Live Boot, & Firmware
 linux-image-amd64
@@ -23,6 +23,8 @@ e2fsprogs
 grub-pc-bin
 grub-efi-amd64-bin
 efibootmgr
+binfmt-support
+desktop-file-utils
 
 # Boot Animation (Plymouth 6-Stage) & Stage 7 Auth Display Manager
 plymouth
@@ -37,20 +39,23 @@ xvfb
 xdotool
 scrot
 
-# Minimalist Pitch Black & Crimson Desktop Stack
+# Minimalist Pitch Black & Crimson Desktop Stack + Visual Notifications
 i3-wm
 picom
 rofi
+dunst
+libnotify-bin
 feh
 alacritty
 pcmanfm
+chromium
 firefox-esr
 fonts-jetbrains-mono
 fonts-dejavu-core
 adwaita-icon-theme
 hicolor-icon-theme
 
-# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, Dock, HUD, Auth, Companion, Hub)
+# Python Runtime & GTK3/Cairo UI Stack (Cardinal SAO, MCP Agent, TopBar, Dock, HUD, Auth, Companion, Hub)
 python3
 python3-gi
 python3-gi-cairo
@@ -85,7 +90,7 @@ fail2ban
 iproute2
 unattended-upgrades
 
-# Windows Compatibility Layer (Wine + Vulkan/Mesa RADV)
+# Integrated OS-Level Proton / Windows Compatibility Base Layer (Vulkan/Mesa RADV + WoW64)
 wine
 wine64
 mesa-vulkan-drivers

@@ -53,7 +53,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "cardinal.status",
-        "description": "Query Cardinal SAO full-spectrum supervisor live status, cgroups v2 state, PSI, and recovery counters.",
+        "description": "Query Cardinal SAO full-spectrum supervisor live status, Gaming Mode freeze state, cgroups v2, PSI, and counters.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -64,13 +64,13 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {
         "name": "cardinal.heal",
         "description": (
-            "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Server units, Desktop UI, "
-            "Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
+            "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Debian packages (`dpkg`), "
+            "Server units, Desktop UI, Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "fault_type": {"type": "string", "enum": ["unit", "file", "cache", "ui", "app", "proton_prefix"]},
+                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"]},
                 "target": {"type": "string"},
                 "dry_run": {"type": "boolean", "default": False},
             },
@@ -80,15 +80,25 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "cardinal.heal_core",
-        "description": "Backward-compatible alias of cardinal.heal supporting full-spectrum OS, UI, App, and Proton recovery.",
+        "description": "Backward-compatible alias of cardinal.heal supporting full-spectrum OS, Package, UI, App, and Proton recovery.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "fault_type": {"type": "string", "enum": ["unit", "file", "cache", "ui", "app", "proton_prefix"]},
+                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"]},
                 "target": {"type": "string"},
                 "dry_run": {"type": "boolean", "default": False},
             },
             "required": ["fault_type", "target"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cardinal.gaming_mode",
+        "description": "Toggle Cardinal Gaming Mode (uses cgroups v2 cgroup.freeze on non-essential background slice & boosts Proton).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}},
+            "required": ["enabled"],
             "additionalProperties": False,
         },
     },
@@ -154,7 +164,12 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "proton.probe",
-        "description": "Inspect Closure OS Proton runtime capabilities (GE-Proton/UMU/WoW64, /dev/ntsync, DXVK, VKD3D-Proton, isolated prefixes).",
+        "description": "Inspect Closure OS integrated Proton subsystem capabilities (binfmt_misc, /dev/ntsync, DXVK, VKD3D-Proton, slots).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "proton.update_status",
+        "description": "Inspect decoupled independent Proton runtime slots, active symlink, and rollback state (separate from OS updates).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -181,12 +196,14 @@ class ToolExecutor:
             "cardinal.verify_integrity": self._cardinal_verify_integrity,
             "cardinal.heal": self._cardinal_heal,
             "cardinal.heal_core": self._cardinal_heal,
+            "cardinal.gaming_mode": self._cardinal_gaming_mode,
             "service.control": self._service_control,
             "mode.get": self._mode_get,
             "mode.switch": self._mode_switch,
             "exec.safe_command": self._exec_safe_command,
             "ui.automate": self._ui_automate,
             "proton.probe": self._proton_probe,
+            "proton.update_status": self._proton_update_status,
             "wine.probe": self._proton_probe,
             "server.network_status": self._server_network_status,
         }
@@ -262,6 +279,10 @@ class ToolExecutor:
             return {"ok": True, "dry_run": True, "planned": {"fault_type": args["fault_type"], "target": args["target"]}}
         resp = _query_cardinal({"cmd": "heal", "fault_type": args["fault_type"], "target": args["target"]})
         return {"ok": bool(resp.get("succeeded", False)), "recovery": resp}
+
+    def _cardinal_gaming_mode(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        resp = _query_cardinal({"cmd": "gaming_mode", "enabled": bool(args.get("enabled", True))})
+        return {"ok": bool(resp.get("ok", False)), **resp}
 
     def _service_control(self, args: Dict[str, Any]) -> Dict[str, Any]:
         unit = str(args["unit"])
@@ -358,6 +379,17 @@ class ToolExecutor:
         except Exception:
             data = {"raw": res["stdout"]}
         return {"ok": res["returncode"] == 0, "proton": data}
+
+    def _proton_update_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        updater = Path("/usr/lib/closure-os/compat/proton_updater.py")
+        if not updater.exists():
+            updater = Path(__file__).resolve().parent.parent / "compat" / "proton_updater.py"
+        res = _run_argv(["python3", str(updater), "status"], timeout=10)
+        try:
+            data = json.loads(res["stdout"]) if res["stdout"].strip() else {}
+        except Exception:
+            data = {"raw": res["stdout"]}
+        return {"ok": res["returncode"] == 0, "proton_updater": data}
 
     def _server_network_status(self, _args: Dict[str, Any]) -> Dict[str, Any]:
         cc_path = Path("/proc/sys/net/ipv4/tcp_congestion_control")

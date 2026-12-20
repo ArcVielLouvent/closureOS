@@ -1,4 +1,4 @@
-"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Core OS + UI + Apps + Server + Proton Prefixes)."""
+"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Core OS + Packages + UI + Apps + Server + Proton)."""
 
 from __future__ import annotations
 
@@ -24,13 +24,13 @@ class RecoveryResult:
 class RecoveryDispatcher:
     """
     Executes autonomous self-healing across every layer of Closure OS:
-      - `unit`: restarts failed Core OS or enabled Server OS systemd units
-      - `file`: restores tampered/missing core OS files from immutable golden backups
-      - `cache`: cleans safe temporary OS, journal, and stale app caches
-      - `ui`: restarts crashed Closure Desktop UI widgets (Dock, HUD, Companion, Picom)
-      - `app`: recovers hung/crashed Linux apps while protecting unsaved-data editors via whitelist
-      - `proton_prefix`: performs isolated Proton prefix self-healing (terminates hung wineserver
-        scoped to that prefix, purges stale locks & corrupted DXVK/VKD3D shader caches, repairs prefix layout)
+      - `unit`         : restarts failed Core OS or enabled Server OS systemd units
+      - `file`         : restores tampered/missing core OS files from immutable golden backups
+      - `package`      : verifies Debian package integrity (`dpkg --verify`) & repairs/reinstalls broken packages
+      - `cache`        : cleans safe temporary OS, journal, and stale app caches
+      - `ui`           : restarts crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, Picom, Dunst)
+      - `app`          : recovers hung/crashed Linux apps while protecting unsaved-data editors via whitelist
+      - `proton_prefix`: isolated Proton prefix self-healing (scoped wineserver cleanup, stale locks & shader caches)
     """
 
     def __init__(self, cfg: CardinalConfig) -> None:
@@ -54,8 +54,7 @@ class RecoveryDispatcher:
             pass
 
     async def dispatch_recovery(self, fault_type: str, target: str) -> RecoveryResult:
-        # 1. Validate allowed fault types
-        valid_types = ("unit", "file", "cache", "ui", "app", "proton_prefix")
+        valid_types = ("unit", "file", "package", "cache", "ui", "app", "proton_prefix")
         if fault_type not in valid_types:
             res = RecoveryResult(
                 fault_type=fault_type,
@@ -68,7 +67,6 @@ class RecoveryDispatcher:
             self._audit({"event": "recovery_rejected", "fault_type": fault_type, "target": target, "action": res.action})
             return res
 
-        # 2. Enforce unit allowlist (Core OS + Server OS units)
         if fault_type == "unit":
             allowed_units = set(self.cfg.core_units) | set(self.cfg.server_units)
             if target not in allowed_units:
@@ -83,7 +81,6 @@ class RecoveryDispatcher:
                 self._audit({"event": "recovery_skipped", "target": target, "action": res.action})
                 return res
 
-        # 3. Unsaved-data whitelist protection for interactive editors (VS Code, vim, LibreOffice, etc.)
         if fault_type == "app" and is_unsaved_data_protected(target):
             self.protected_whitelist_skips += 1
             res = RecoveryResult(
@@ -100,7 +97,6 @@ class RecoveryDispatcher:
             self._audit({"event": "recovery_whitelist_protected", "target": target, "action": res.action})
             return res
 
-        # 4. Execute recovery helper
         if not self.cfg.recovery_script.exists():
             res = RecoveryResult(
                 fault_type=fault_type,
@@ -123,7 +119,7 @@ class RecoveryDispatcher:
         stdout, stderr = await proc.communicate()
         ok = proc.returncode == 0
         if ok:
-            if fault_type in ("unit", "file", "cache"):
+            if fault_type in ("unit", "file", "package", "cache"):
                 self.core_recoveries += 1
             elif fault_type == "ui":
                 self.ui_recoveries += 1
@@ -151,6 +147,5 @@ class RecoveryDispatcher:
         )
         return res
 
-    # Backward-compatible alias
     async def dispatch_core_recovery(self, fault_type: str, target: str) -> RecoveryResult:
         return await self.dispatch_recovery(fault_type, target)

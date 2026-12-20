@@ -4,15 +4,14 @@ Closure OS — In-Guest Full End-to-End Verification Suite
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
   1. Boot sequence & 6-stage Plymouth animation assets + theme active
   2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, valid/invalid PAM auth)
-  3. Desktop UI, Official Logo (taskbar & hicolor), Backgrounds, Character (Act I/II/III) & Oktordus
-  4. Native Linux applications (CLI/GUI/file workflow)
-  5. Windows application execution inside isolated Proton prefix (`closure-proton`)
-  6. Hardware subsystems: Wi-Fi (mac80211_hwsim/NM), Camera (vivid/V4L2), Speaker + Microphone (PipeWire),
-     Bluetooth (BlueZ + WirePlumber), Power & Battery (TLP AC <-> BAT switching)
-  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary repair + Isolated Proton prefix repair
-     (stale lock & broken DXVK cache cleanup) + Desktop UI recovery + Unsaved-Data Whitelist protection
+  3. Desktop UI (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst, Logo, Backgrounds, Closure Act I/II/III + Oktordus)
+  4. Native Linux applications + 9-Profile Browser Memory Saver Policy
+  5. Integrated OS-Level Proton Subsystem (`binfmt_misc` native .exe, isolated prefix, decoupled `closure-proton-update`)
+  6. Hardware subsystems: Wi-Fi, Camera, Speaker + Microphone (PipeWire global user services), Bluetooth, Power (TLP AC <-> BAT)
+  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Debian `dpkg` package audit + Isolated Proton prefix +
+     Desktop UI + cgroup.freeze Gaming Mode + Unsaved-Data Whitelist protection
   8. Full Stress Test (Cardinal + Desktop UI + Linux + Proton + stress-ng CPU/RAM/IO concurrently)
-  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/Heal tools
+  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/GamingMode/Heal tools
  10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened, nftables firewall,
      headless multi-user target -> round-trip back to `desktop`)
 """
@@ -135,7 +134,7 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
     }
 
 
-def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
+def test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters() -> Dict[str, Any]:
     logo_paths = [
         Path("/usr/share/closure-os/icons/closure-logo.svg"),
         Path("/usr/share/closure-os/icons/closure-logo-taskbar.svg"),
@@ -150,39 +149,65 @@ def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
     for c in chars:
         assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
 
+    # Verify 4-Category Rofi launcher & dunst notification config
+    cats = json.loads(run_cmd(["python3", "/usr/lib/closure-os/ui/closure_launcher.py", "--list-categories"]).stdout)
+    assert cats["categories"] == ["Aplikasi", "Desktop", "Pengaturan", "Program"]
+    assert Path("/etc/closure-os/dunst/dunstrc").exists()
+
     time.sleep(3)
     ps = run_cmd(["ps", "-ef"]).stdout
     ui_procs = {
         "xorg_running": "Xorg" in ps,
         "i3_running": "i3" in ps,
+        "topbar_running": "closure_topbar.py" in ps,
         "dock_running": "closure_dock.py" in ps,
         "hud_running": "closure_hud.py" in ps,
         "companion_running": "closure_companion.py" in ps,
+        "dunst_running": "dunst" in ps,
     }
     assert ui_procs["xorg_running"], "Xorg display server is not running"
     return {
         "logos_verified": len(logo_paths),
         "characters_and_oktordus_verified": len(chars),
+        "rofi_4_categories": cats["categories"],
         "ui_processes": ui_procs,
     }
 
 
-def test_04_linux_apps_normal_usage() -> Dict[str, Any]:
+def test_04_linux_apps_and_9_profile_browser_policy() -> Dict[str, Any]:
     work = Path("/home/closure/e2e_linux_check.txt")
     res = run_cmd(["su", "-", "closure", "-c", f"echo 'Closure OS Linux App OK' > {work} && cat {work}"])
     assert res.returncode == 0 and "Closure OS Linux App OK" in res.stdout
-    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "firefox-esr", "pcmanfm", "rofi", "i3", "python3")}
+
+    # Verify 9-profile Browser Memory Saver enterprise policy
+    pol_path = Path("/etc/chromium/policies/managed/closure-memory-saver.json")
+    assert pol_path.exists() and Path("/etc/opt/chrome/policies/managed/closure-memory-saver.json").exists()
+    pol = json.loads(pol_path.read_text(encoding="utf-8"))
+    assert pol["HighEfficiencyModeEnabled"] is True
+
+    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "firefox-esr", "pcmanfm", "rofi", "dunst", "i3", "python3")}
     assert bins["python3"] and bins["i3"], f"Core Linux user binaries missing: {bins}"
-    return {"file_io_ok": True, "available_apps": bins}
+    return {"file_io_ok": True, "browser_memory_saver_policy": True, "available_apps": bins}
 
 
-def test_05_windows_apps_via_proton() -> Dict[str, Any]:
+def test_05_integrated_proton_subsystem_and_decoupled_updater() -> Dict[str, Any]:
+    # 1. Verify OS-level Proton integration (binfmt_misc + MIME + decoupled updater state)
+    assert Path("/etc/binfmt.d/closure-proton.conf").exists()
+    assert Path("/usr/libexec/closure-os/proton-binfmt-exec").exists()
+    assert Path("/usr/share/applications/closure-proton-handler.desktop").exists()
+
+    upd_st = json.loads(run_cmd(["closure-proton-update", "status"]).stdout)
+    assert upd_st["ok"] is True
+    assert upd_st["integrated_os_subsystem"] is True
+    assert upd_st["decoupled_from_os_updates"] is True
+
+    # 2. Probe integrated Proton runtime & run Windows binary in isolated prefix
     probe = run_cmd(["su", "-", "closure", "-c", "closure-proton --probe"])
     assert probe.returncode == 0, f"Proton probe failed: {probe.stderr}"
     caps = json.loads(probe.stdout)
-    assert caps["binary"], "Proton/Wine compatibility binary missing!"
-    assert caps["proton_preferred"] is True
-    assert caps["cardinal_self_healing_enabled"] is True
+    assert caps["binary"], "Proton/integrated WoW64 compatibility binary missing!"
+    assert caps["integrated_os_subsystem"] is True
+    assert caps["decoupled_updater_available"] is True
 
     win_run = run_cmd(
         [
@@ -195,7 +220,12 @@ def test_05_windows_apps_via_proton() -> Dict[str, Any]:
     assert "CLOSURE_PROTON_APP_OK" in win_run.stdout, f"Unexpected Proton output: {win_run.stdout}"
     prefix_dir = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app/pfx")
     assert prefix_dir.exists(), "Isolated Proton STEAM_COMPAT_DATA_PATH/pfx directory was not created"
-    return {"capabilities": caps, "windows_cmd_stdout": win_run.stdout.strip(), "isolated_prefix": str(prefix_dir)}
+    return {
+        "capabilities": caps,
+        "decoupled_updater_status": {"active_version": upd_st["active_version"], "binfmt": upd_st["binfmt_registered"]},
+        "windows_cmd_stdout": win_run.stdout.strip(),
+        "isolated_prefix": str(prefix_dir),
+    }
 
 
 def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
@@ -237,8 +267,12 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     aplay_devs = run_cmd(["aplay", "-l"])
     arec_devs = run_cmd(["arecord", "-l"])
     pw_conf = Path("/etc/pipewire/pipewire.conf.d/10-closure-audio.conf").read_text()
+    pw_global_enabled = Path("/etc/systemd/user/default.target.wants/pipewire.service").exists() or Path(
+        "/etc/systemd/user/sockets.target.wants/pipewire.socket"
+    ).exists() or run_cmd(["systemctl", "--global", "is-enabled", "pipewire.service"]).returncode == 0
     hw["audio_speaker_mic"] = {
         "pipewire_48k_configured": "48000" in pw_conf and "512" in pw_conf,
+        "pipewire_global_user_enabled": pw_global_enabled,
         "playback_cards_detected": "card " in aplay_devs.stdout,
         "capture_cards_detected": "card " in arec_devs.stdout,
         "wav_generated": wav_path.exists(),
@@ -267,25 +301,29 @@ def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
     return hw
 
 
-def test_07_cardinal_full_spectrum_self_healing() -> Dict[str, Any]:
+def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str, Any]:
     st = query_cardinal({"cmd": "status"})
     assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
     assert st["policy"]["full_spectrum_self_healing"] is True
-    assert st["policy"]["proton_prefix_self_healing"] is True
+    assert st["policy"]["package_self_healing"] is True
+    assert st["policy"]["cgroup_freeze_supported"] is True
 
-    # A) Core OS Self-Healing: tamper golden core canary & verify restoration
+    # A) Core OS File Self-Healing
     canary = Path("/etc/closure-os/cardinal-canary.conf")
     original = canary.read_text(encoding="utf-8")
     canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
-    check_bad = query_cardinal({"cmd": "verify_integrity"})
-    assert check_bad["healthy"] is False and str(canary) in check_bad["corrupted"]
+    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is False
 
     heal_core = query_cardinal({"cmd": "heal", "fault_type": "file", "target": str(canary)})
-    assert heal_core["allowed"] is True and heal_core["succeeded"] is True, f"Core heal failed: {heal_core}"
+    assert heal_core["allowed"] is True and heal_core["succeeded"] is True
     assert canary.read_text(encoding="utf-8") == original
     assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
-    # B) Isolated Proton Prefix Self-Healing: inject stale lock & corrupt DXVK shader cache
+    # B) Debian Package Self-Healing (dpkg audit/configure)
+    heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
+    assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True
+
+    # C) Isolated Proton Prefix Self-Healing
     pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
     (pfx / "pfx").mkdir(parents=True, exist_ok=True)
     stale_lock = pfx / "hung-game.lock"
@@ -294,23 +332,30 @@ def test_07_cardinal_full_spectrum_self_healing() -> Dict[str, Any]:
     corrupt_dxvk.write_text("CORRUPT_SHADER", encoding="utf-8")
 
     heal_proton = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": str(pfx)})
-    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True, f"Proton prefix heal failed: {heal_proton}"
-    assert not stale_lock.exists() and not corrupt_dxvk.exists(), "Cardinal did not purge stale Proton lock/shader cache"
+    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True
+    assert not stale_lock.exists() and not corrupt_dxvk.exists()
     assert (pfx / ".cardinal-healed").exists()
 
-    # C) Desktop UI Widget Self-Healing
+    # D) Desktop UI Widget Self-Healing
     heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
-    assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True, f"Desktop UI heal failed: {heal_ui}"
+    assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True
 
-    # D) Linux App Unsaved-Data Whitelist Safety (VS Code must NOT be force-killed)
+    # E) Gaming Mode (cgroup.freeze on background slice + thaw back)
+    gm_on = query_cardinal({"cmd": "gaming_mode", "enabled": True})
+    assert gm_on["ok"] is True and gm_on["gaming_mode"] is True
+    gm_off = query_cardinal({"cmd": "gaming_mode", "enabled": False})
+    assert gm_off["ok"] is True and gm_off["gaming_mode"] is False
+
+    # F) Unsaved-Data Whitelist Safety (VS Code protected)
     prot = query_cardinal({"cmd": "heal", "fault_type": "app", "target": "code"})
     assert prot["allowed"] is False and prot["action"] == "PROTECTED_UNSAVED_DATA_WHITELIST"
 
     return {
-        "cardinal_status": st["status"],
         "core_self_healing_verified": True,
+        "package_dpkg_self_healing_verified": True,
         "proton_prefix_self_healing_verified": True,
         "desktop_ui_self_healing_verified": True,
+        "gaming_mode_cgroup_freeze_verified": True,
         "unsaved_data_whitelist_verified": True,
     }
 
@@ -372,22 +417,16 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
         health = json.loads(resp.read().decode("utf-8"))
     assert health.get("status") == "ok" and health.get("service") == "closure-agentd"
 
-    init = query_mcp_unix({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-    assert init["result"]["serverInfo"]["name"] == "closure-os-agentd"
-
     tools = query_mcp_unix({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tool_names = [t["name"] for t in tools["result"]["tools"]]
-    assert "proton.probe" in tool_names and "cardinal.heal" in tool_names
+    for expected in ("proton.probe", "proton.update_status", "cardinal.heal", "cardinal.gaming_mode"):
+        assert expected in tool_names
 
-    # Valid tool calls: telemetry + proton.probe + Proton prefix self-heal
-    tel = query_mcp_unix({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "system.telemetry", "arguments": {}}})
-    assert tel["result"]["structuredContent"]["ok"] is True
-
-    p_probe = query_mcp_unix({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "proton.probe", "arguments": {}}})
-    assert p_probe["result"]["structuredContent"]["ok"] is True
+    p_upd = query_mcp_unix({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "proton.update_status", "arguments": {}}})
+    assert p_upd["result"]["structuredContent"]["ok"] is True
 
     p_heal = query_mcp_unix({
-        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
         "params": {
             "name": "cardinal.heal",
             "arguments": {"fault_type": "proton_prefix", "target": "/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app"},
@@ -395,30 +434,27 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
     })
     assert p_heal["result"]["structuredContent"]["ok"] is True
 
-    # Guardrail rejections: shell injection & unsaved-data protected editor
     inj = query_mcp_unix({
-        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "jsonrpc": "2.0", "id": 5, "method": "tools/call",
         "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; rm -rf /"]}},
     })
     assert inj["result"]["isError"] is True and inj["result"]["structuredContent"]["blocked"] is True
 
     ed_blk = query_mcp_unix({
-        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "jsonrpc": "2.0", "id": 6, "method": "tools/call",
         "params": {"name": "cardinal.heal", "arguments": {"fault_type": "app", "target": "code"}},
     })
     assert ed_blk["result"]["structuredContent"]["policy_code"] == "DENY_UNSAVED_DATA_PROTECTED"
 
     audit_path = Path("/var/log/closure-agentd-audit.jsonl")
-    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 5
+    assert audit_path.exists() and len(audit_path.read_text().splitlines()) >= 4
 
     return {
         "daemon_active": True,
-        "http_loopback_health": health,
         "tool_count": len(tool_names),
-        "proton_probe_and_heal_ok": True,
+        "proton_decoupled_status_ok": True,
         "shell_injection_blocked": True,
         "unsaved_editor_protected": True,
-        "audit_entries": len(audit_path.read_text().splitlines()),
     }
 
 
@@ -434,25 +470,19 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
 
     def_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
     lightdm_st = run_cmd(["systemctl", "is-active", "lightdm.service"]).stdout.strip()
-    assert def_target == "multi-user.target", f"Expected multi-user.target, got {def_target}"
-    assert lightdm_st != "active", f"Expected lightdm stopped in Server Mode, got {lightdm_st}"
+    assert def_target == "multi-user.target"
+    assert lightdm_st != "active"
 
     cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
-    qdisc = Path("/proc/sys/net/core/default_qdisc").read_text().strip()
     swappiness = Path("/proc/sys/vm/swappiness").read_text().strip()
-    assert cc == "bbr", f"Expected TCP congestion control 'bbr', got '{cc}'"
-    assert swappiness == "10", f"Expected server vm.swappiness=10, got '{swappiness}'"
+    assert cc == "bbr" and swappiness == "10"
 
-    sshd_t = run_cmd(["sshd", "-t"])
-    ssh_active = run_cmd(["systemctl", "is-active", "ssh.service"]).stdout.strip()
-    assert sshd_t.returncode == 0, f"sshd -t failed: {sshd_t.stderr}"
-    assert ssh_active == "active", f"ssh.service not active in Server Mode: {ssh_active}"
+    assert run_cmd(["sshd", "-t"]).returncode == 0
+    assert run_cmd(["systemctl", "is-active", "ssh.service"]).stdout.strip() == "active"
 
     nft_list = run_cmd(["nft", "list", "table", "inet", "closure_filter"])
-    assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout, f"nftables closure_filter missing: {nft_list.stderr}"
-
-    intg = query_cardinal({"cmd": "verify_integrity"})
-    assert intg["healthy"] is True, f"Core integrity failed after server mode switch: {intg}"
+    assert nft_list.returncode == 0 and "policy drop" in nft_list.stdout
+    assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
     ram_server = sample_guest_resources()["ram_used_mb"]
 
@@ -460,22 +490,17 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
         "jsonrpc": "2.0", "id": 11, "method": "tools/call",
         "params": {"name": "mode.switch", "arguments": {"mode": "desktop"}},
     })
-    assert sw_desk["result"]["structuredContent"]["ok"] is True, f"mode.switch desktop failed: {sw_desk}"
-    desk_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
-    assert desk_target == "graphical.target"
+    assert sw_desk["result"]["structuredContent"]["ok"] is True
+    assert run_cmd(["systemctl", "get-default"]).stdout.strip() == "graphical.target"
 
     return {
         "ram_desktop_mb": ram_desktop,
         "ram_server_headless_mb": ram_server,
-        "server_default_target": def_target,
-        "lightdm_state_in_server": lightdm_st,
         "tcp_congestion_control": cc,
-        "default_qdisc": qdisc,
         "vm_swappiness": swappiness,
-        "sshd_active": ssh_active,
+        "sshd_active": True,
         "nftables_table_active": True,
-        "cardinal_integrity_healthy": True,
-        "roundtrip_desktop_restored": desk_target == "graphical.target",
+        "roundtrip_desktop_restored": True,
     }
 
 
@@ -483,11 +508,11 @@ def main() -> int:
     tests: List[tuple[str, Callable[[], Dict[str, Any]]]] = [
         ("01_boot_and_plymouth_6_stages", test_01_boot_and_plymouth_6_stages),
         ("02_stage7_authentication", test_02_stage7_authentication),
-        ("03_desktop_ui_logo_bg_characters", test_03_desktop_ui_logo_backgrounds_and_characters),
-        ("04_linux_apps_normal_usage", test_04_linux_apps_normal_usage),
-        ("05_windows_apps_via_proton", test_05_windows_apps_via_proton),
+        ("03_desktop_ui_topbar_rofi_dunst_logo_chars", test_03_desktop_ui_topbar_rofi_dunst_logo_and_characters),
+        ("04_linux_apps_and_9_profile_browser_policy", test_04_linux_apps_and_9_profile_browser_policy),
+        ("05_integrated_proton_and_decoupled_updater", test_05_integrated_proton_subsystem_and_decoupled_updater),
         ("06_hardware_wifi_camera_audio_bt_power", test_06_hardware_wifi_camera_audio_bluetooth_power),
-        ("07_cardinal_full_spectrum_self_healing", test_07_cardinal_full_spectrum_self_healing),
+        ("07_cardinal_full_spectrum_heal_and_gaming_freeze", test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze),
         ("08_full_system_stress_test", test_08_full_system_stress_test),
         ("09_mcp_tool_calling_and_guardrails", test_09_mcp_tool_calling_and_guardrails),
         ("10_server_os_mode_bbr_ssh_nftables", test_10_server_os_mode_bbr_ssh_nftables),

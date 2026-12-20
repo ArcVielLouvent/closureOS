@@ -1,0 +1,9 @@
+[Unit]
+Description=Closure OS Non-Essential Background Workloads Slice (Freezable via Cardinal Gaming Mode)
+Before=slices.target
+
+[Slice]
+CPUWeight=40
+MemoryHigh=2048M
+MemoryMax=3072M
+IOWeight=40
