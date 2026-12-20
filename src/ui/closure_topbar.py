@@ -4,8 +4,7 @@ Closure OS — Minimalist Top Status Bar with Workspaces 0-4
 Matches Closure OS UI specification:
   - Pitch Black (#0b0b0b) bar with bottom Deep Crimson (#e60026) border
   - Official Closure taskbar emblem + clickable Workspace indicators (0 1 2 3 4, active highlighted in Crimson)
-  - Network status (Nt), active OS/Work Mode (DESKTOP / GAMING / SERVER), and Cardinal SAO status badge
-  - Designed to leave right-top space unobstructed for the chamfered Top-Right Telemetry HUD
+  - Clickable Network (Nt), Mode (DESKTOP/SERVER), and Cardinal SAO badges jumping directly to Control Hub tabs
 """
 
 from __future__ import annotations
@@ -22,7 +21,6 @@ MODE_FILE = Path("/etc/closure-os/active-mode.json")
 
 
 def query_i3_workspaces() -> tuple[str, Set[str]]:
-    """Returns (focused_workspace_name, set_of_occupied_workspace_names)."""
     try:
         out = subprocess.check_output(["i3-msg", "-t", "get_workspaces"], text=True, timeout=1.5)
         items = json.loads(out)
@@ -66,6 +64,10 @@ def read_os_mode() -> str:
     return "DESKTOP"
 
 
+def open_hub_tab(tab: str) -> None:
+    subprocess.Popen(["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", tab])
+
+
 def main() -> int:
     import gi
 
@@ -98,16 +100,28 @@ def main() -> int:
         color: #ffffff;
         border-color: #ff1a3c;
     }
-    .bar-meta {
+    button.bar-pill {
+        background-color: transparent;
+        border: none;
         font-size: 11px;
         color: #d4d4d8;
-        padding: 0 8px;
+        padding: 2px 6px;
     }
-    .bar-accent {
+    button.bar-pill:hover {
+        background-color: #240810;
+        color: #ffffff;
+    }
+    button.bar-accent {
+        background-color: transparent;
+        border: none;
         font-size: 11px;
         font-weight: bold;
         color: #ff1a3c;
-        padding: 0 8px;
+        padding: 2px 6px;
+    }
+    button.bar-accent:hover {
+        background-color: #e60026;
+        color: #ffffff;
     }
     """
     prov = Gtk.CssProvider()
@@ -124,7 +138,6 @@ def main() -> int:
     display = Gdk.Display.get_default()
     mon = display.get_primary_monitor() or display.get_monitor(0)
     sw = mon.get_geometry().width if mon else 1280
-    # Leave 364px on the top-right for the chamfered Closure Telemetry HUD
     bar_w = max(520, sw - 368)
     win.set_default_size(bar_w, 32)
     win.move(0, 0)
@@ -140,9 +153,10 @@ def main() -> int:
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO_TASKBAR), 22, 22, True)
         hbox.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 4)
 
-    title = Gtk.Label(label="CLOSURE OS")
-    title.get_style_context().add_class("bar-accent")
-    hbox.pack_start(title, False, False, 2)
+    title_btn = Gtk.Button(label="CLOSURE OS")
+    title_btn.get_style_context().add_class("bar-accent")
+    title_btn.connect("clicked", lambda *_: open_hub_tab("monitor"))
+    hbox.pack_start(title_btn, False, False, 2)
 
     ws_buttons: Dict[str, Gtk.Button] = {}
     for num in ("0", "1", "2", "3", "4"):
@@ -160,17 +174,23 @@ def main() -> int:
     spacer = Gtk.Box()
     hbox.pack_start(spacer, True, True, 0)
 
-    lbl_net = Gtk.Label(label="Nt:UP")
-    lbl_net.get_style_context().add_class("bar-meta")
-    hbox.pack_start(lbl_net, False, False, 2)
+    btn_net = Gtk.Button(label="Nt:UP")
+    btn_net.get_style_context().add_class("bar-pill")
+    btn_net.set_tooltip_text("Buka Pengaturan Wi-Fi, Bluetooth & Audio")
+    btn_net.connect("clicked", lambda *_: open_hub_tab("connectivity"))
+    hbox.pack_start(btn_net, False, False, 2)
 
-    lbl_mode = Gtk.Label(label="MODE:DESKTOP")
-    lbl_mode.get_style_context().add_class("bar-meta")
-    hbox.pack_start(lbl_mode, False, False, 2)
+    btn_mode = Gtk.Button(label="MODE:DESKTOP")
+    btn_mode.get_style_context().add_class("bar-pill")
+    btn_mode.set_tooltip_text("Buka Monitor & Switch Mode Kerja")
+    btn_mode.connect("clicked", lambda *_: open_hub_tab("monitor"))
+    hbox.pack_start(btn_mode, False, False, 2)
 
-    lbl_sao = Gtk.Label(label="SAO:NOMINAL")
-    lbl_sao.get_style_context().add_class("bar-accent")
-    hbox.pack_start(lbl_sao, False, False, 2)
+    btn_sao = Gtk.Button(label="SAO:NOMINAL")
+    btn_sao.get_style_context().add_class("bar-accent")
+    btn_sao.set_tooltip_text("Buka Cardinal SAO Self-Healing Dashboard")
+    btn_sao.connect("clicked", lambda *_: open_hub_tab("cardinal"))
+    hbox.pack_start(btn_sao, False, False, 2)
 
     def refresh() -> bool:
         focused, occupied = query_i3_workspaces()
@@ -182,9 +202,9 @@ def main() -> int:
                 ctx.add_class("ws-active")
             elif num in occupied:
                 ctx.add_class("ws-occupied")
-        lbl_net.set_text(read_net_status())
-        lbl_mode.set_text(f"MODE:{read_os_mode()}")
-        lbl_sao.set_text(read_cardinal_badge())
+        btn_net.set_label(read_net_status())
+        btn_mode.set_label(f"MODE:{read_os_mode()}")
+        btn_sao.set_label(read_cardinal_badge())
         try:
             Path("/tmp/closure-topbar-ready.json").write_text(
                 json.dumps({"running": True, "focused_ws": focused, "workspaces": ["0", "1", "2", "3", "4"]}),

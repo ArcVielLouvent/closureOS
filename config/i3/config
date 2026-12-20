@@ -59,20 +59,27 @@ bindsym $mod+Shift+Down move down
 bindsym $mod+Shift+Up move up
 bindsym $mod+Shift+Right move right
 
-# Audio & Brightness Controls (PipeWire)
+# Audio & Screen Brightness Controls (PipeWire + brightnessctl)
 bindsym XF86AudioRaiseVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
 bindsym XF86AudioLowerVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
 bindsym XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 bindsym XF86AudioMicMute exec wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+bindsym XF86MonBrightnessUp exec brightnessctl set +10%
+bindsym XF86MonBrightnessDown exec brightnessctl set 10%-
 
-# Floating Rules for Closure OS Native Widgets
+# Floating Rules for Closure OS Native Widgets & Dialogs
 for_window [class="ClosureTopBar"] floating enable, sticky enable, border none
 for_window [class="ClosureDock"] floating enable, sticky enable, border none
 for_window [class="ClosureHud"] floating enable, sticky enable, border none
 for_window [class="ClosureCompanion"] floating enable, sticky enable, border none
+for_window [class="ClosureControlHub"] floating enable
+for_window [class="ClosureInstaller"] floating enable
+for_window [class="Pavucontrol|Blueman-manager|Arandr|Nm-connection-editor"] floating enable
 for_window [title="Closure OS — Stage 7 Authentication"] fullscreen enable, border none
 
-# Autostart Closure OS Visual, Notification, Focus Prioritizer, & Desktop Stack
+# Autostart Polkit GUI Agent (critical for pkexec prompts), Visual Stack, Notifications & Focus Prioritizer
+exec --no-startup-id /usr/bin/lxpolkit
+exec --no-startup-id nm-applet
 exec_always --no-startup-id feh --bg-fill /usr/share/closure-os/bg/desktop-default.png
 exec_always --no-startup-id picom --config /etc/closure-os/picom/picom.conf -b
 exec_always --no-startup-id dunst -config /etc/closure-os/dunst/dunstrc

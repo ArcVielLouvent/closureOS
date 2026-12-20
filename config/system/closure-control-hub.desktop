@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Closure OS Control Hub
+Comment=One-Stop Zero-Terminal System Settings, Wi-Fi, Bluetooth, Audio, Task/Service, Proton & Cardinal SAO
+Exec=/usr/bin/python3 /usr/lib/closure-os/compat/closure_app_hub.py
+Icon=closure-os
+Terminal=false
+Categories=System;Settings;Utility;
+Keywords=settings;wifi;bluetooth;audio;proton;cardinal;packages;server;
