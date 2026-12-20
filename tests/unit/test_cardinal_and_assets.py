@@ -4,11 +4,12 @@ Closure OS — Unit, Static Syntax & Architectural Contract Tests (Arch Linux Mi
 Validates:
   1. Zero Python/Bash/JSON/XML syntax bugs across the ENTIRE repository
   2. Arch Linux Minimal foundation (`os-release` ID_LIKE=arch, `pacman.conf` multilib, Arch `packages.list`,
-     LightDM `/etc/lightdm/Xsession`, Polkit-GNOME agent, Python 3.13+ native libpam auth import)
+     `firstboot_init.sh` with `autologin` group, LightDM `/etc/lightdm/Xsession`, Polkit-GNOME agent,
+     `org.closureos.power.tlp`, Python 3.13+ native libpam auth import, ArchISO `linux-zen.preset` & `archiso_sys.cfg`)
   3. Official Closure Logo SVGs & generated PNGs + all 4 Asset Groups
   4. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Arch `pacman -Qkk`, Server Units `sshd.service`,
      Desktop UI, Linux Apps + unsaved-data whitelist, cgroup.freeze Gaming Mode, AND isolated Proton prefix repair)
-  5. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, AND decoupled independent
+  5. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, `WINEDLLOVERRIDES`, AND decoupled independent
      atomic Proton updater with version slots & rollback separate from OS updates)
   6. Zero-Terminal GUIs: 7-tab Control Hub (`pacman` catalog + Admin Terminal), GTK3 SSD Installer
      (ArchISO `/run/archiso/bootmnt` filter + direct Polkit argv), 4-Category Rofi, Dunst, 9-Profile Chrome, TLP, PipeWire, BlueZ
@@ -63,7 +64,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
 
     def test_all_shell_scripts_pass_bash_syntax_check(self) -> None:
         sh_files = list(ROOT.rglob("*.sh"))
-        self.assertGreaterEqual(len(sh_files), 5)
+        self.assertGreaterEqual(len(sh_files), 6)
         for p in sh_files:
             res = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"Bash syntax error in {p}: {res.stderr}")
@@ -77,6 +78,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
         actions = [el.attrib.get("id") for el in tree.getroot().findall("action")]
         for expected in (
             "org.closureos.mode.switch",
+            "org.closureos.power.tlp",
             "org.closureos.proton.update",
             "org.closureos.packages.manage",
             "org.closureos.firewall.manage",
@@ -84,9 +86,23 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
         ):
             self.assertIn(expected, actions)
 
-    def test_arch_foundation_manifest_pacman_lightdm_and_python313_auth(self) -> None:
+    def test_arch_foundation_manifest_firstboot_archiso_and_python313_auth(self) -> None:
         self.assertFalse((ROOT / "config" / "systemd" / "closure-wine-proton.slice").exists())
         self.assertTrue((ROOT / "config" / "systemd" / "closure-firstboot-init.service").exists())
+
+        fb_script = (ROOT / "src" / "system" / "firstboot_init.sh").read_text(encoding="utf-8")
+        self.assertIn("groupadd -f autologin", fb_script)
+        self.assertIn("wheel,autologin", fb_script)
+
+        build_sh = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
+        for token in (
+            "linux.preset",
+            "linux-zen.preset",
+            "archiso_sys.cfg",
+            "firstboot-init.sh",
+            "CLOSURE_BUNDLE_GE_PROTON",
+        ):
+            self.assertIn(token, build_sh)
 
         os_rel = (ROOT / "os-release" / "closure-os.conf").read_text(encoding="utf-8")
         self.assertIn("ID_LIKE=arch", os_rel)
@@ -98,7 +114,6 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
         lightdm = (ROOT / "config" / "lightdm" / "lightdm.conf").read_text(encoding="utf-8")
         self.assertIn("session-wrapper=/etc/lightdm/Xsession", lightdm)
 
-        # Ensure Stage 7 greeter does not use removed Python 3.13 stdlib modules (spwd/crypt)
         greeter_src = (ROOT / "src" / "auth" / "closure_greeter.py").read_text(encoding="utf-8")
         self.assertNotIn("import spwd", greeter_src)
         self.assertNotIn("import crypt", greeter_src)
@@ -111,7 +126,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
             if line.strip() and not line.strip().startswith("#")
         }
         for obsolete_debian_pkg in ("zram-tools", "linux-image-amd64", "lxpolkit", "firefox-esr", "openssh-server"):
-            self.assertNotIn(obsolete_debian_pkg, pkgs, f"Debian package should not remain in Arch manifest: {obsolete_debian_pkg}")
+            self.assertNotIn(obsolete_debian_pkg, pkgs)
         for required_arch_pkg in (
             "base",
             "linux-zen",
@@ -119,6 +134,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
             "mkinitcpio-archiso",
             "arch-install-scripts",
             "zram-generator",
+            "xorg-xauth",
             "polkit",
             "polkit-gnome",
             "network-manager-applet",
@@ -311,11 +327,19 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
                     proton_updater.BUILTIN_DIR,
                 ) = orig
 
-    def test_proton_runner_capabilities_and_prefix_config(self) -> None:
+    def test_proton_runner_capabilities_and_headless_env(self) -> None:
         caps = closure_proton_runner.detect_runtime_capabilities()
         self.assertTrue(caps["integrated_os_subsystem"])
         self.assertTrue(caps["decoupled_updater_available"])
         self.assertTrue(caps["cardinal_self_healing_enabled"])
+        with tempfile.TemporaryDirectory() as td:
+            orig_root = closure_proton_runner.PREFIX_ROOT
+            try:
+                closure_proton_runner.PREFIX_ROOT = Path(td)
+                _, env = closure_proton_runner.build_proton_env("unit-check")
+                self.assertEqual(env.get("WINEDLLOVERRIDES"), "mscoree,mshtml=")
+            finally:
+                closure_proton_runner.PREFIX_ROOT = orig_root
 
     def test_integrity_checker_detects_core_tamper(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -339,7 +363,7 @@ class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
         self.assertTrue(closure_app_hub.validate_package_name("lib32-vulkan-radeon"))
         self.assertFalse(closure_app_hub.validate_package_name("git; rm -rf /"))
         self.assertEqual(closure_app_hub.validate_firewall_port("443"), 443)
-        self.assertIsNone(closure_app_hub.validate_firewall_port("7878"))  # MCP loopback protected
+        self.assertIsNone(closure_app_hub.validate_firewall_port("7878"))
         self.assertIsNone(closure_app_hub.validate_firewall_port("99999"))
 
         with tempfile.TemporaryDirectory() as td:

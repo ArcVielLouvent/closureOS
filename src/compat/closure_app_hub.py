@@ -7,7 +7,7 @@ the unrestricted supreme admin console:
   2. Wi-Fi, BT & Audio    : Scan & connect Wi-Fi (nmcli), Bluetooth (BlueZ/Blueman), PipeWire Speaker & Mic sliders, ARandR/Pavucontrol
   3. Task & Service Mgr   : Interactive process Terminate/Kill (unsaved-data guard) + cgroup freeze + systemd Start/Stop/Restart
   4. Proton Terintegrasi  : Active OS-level Proton status, independent Check/Update/Rollback, Prefix Manager & .exe runner
-  5. Aplikasi & Paket     : Curated Arch app catalog, `pacman -Ss`, Install/Remove/OS Upgrade (`pacman -Syu`) with live log
+  5. Aplikasi & Paket     : Curated Arch app catalog, `pacman -Ss`, Install (`pacman -Syu --needed`)/Remove/OS Upgrade with live log
   6. Storage & Server     : USB/Disk auto-mount/eject (udisksctl), GUI OS Installer, SSH key adder, nftables port toggle, MCP audit
   7. Cardinal SAO         : Live full-spectrum health, counters, readable event stream, and One-Click Recovery (`pacman -Qkk`)
 """
@@ -57,7 +57,7 @@ CURATED_APP_CATALOG: List[Tuple[str, str, str]] = [
     ("GIMP Image Editor", "gimp", "Editor gambar raster"),
     ("htop System Monitor", "htop", "Monitor proses interaktif"),
     ("Python Pip", "python-pip", "Pengelola paket Python"),
-    ("Node.js & npm", "nodejs", "Runtime JavaScript modern"),
+    ("Node.js & npm", "npm", "Runtime JavaScript modern + npm"),
     ("Tmux Multiplexer", "tmux", "Multiplexer sesi terminal"),
     ("Rsync Backup Tool", "rsync", "Sinkronisasi & backup berkas cepat"),
 ]
@@ -305,10 +305,10 @@ def launch_gui(initial_tab: str = "monitor") -> int:
 
     mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     for label, action in (
-        ("Productivity (AC)", lambda: (subprocess.Popen(["pkexec", "tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
-        ("Gaming Mode (Freeze BG)", lambda: (subprocess.Popen(["pkexec", "tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": True}))),
-        ("Battery Saver (BAT)", lambda: (subprocess.Popen(["pkexec", "tlp", "bat"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
-        ("Server Mode (Headless)", lambda: subprocess.Popen(["pkexec", "closure-mode", "server"])),
+        ("Productivity (AC)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
+        ("Gaming Mode (Freeze BG)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": True}))),
+        ("Battery Saver (BAT)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "bat"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
+        ("Server Mode (Headless)", lambda: subprocess.Popen(["pkexec", "/usr/local/bin/closure-mode", "server"])),
     ):
         b = Gtk.Button(label=label)
         b.connect("clicked", lambda _w, fn=action, lbl=label: (fn(), set_status(f"Mode diterapkan: {lbl}")))
@@ -556,7 +556,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             return
         set_status(f"Menjalankan systemctl {action} {unit}...")
         run_async_argv(
-            ["pkexec", "systemctl", action, unit],
+            ["pkexec", "/usr/bin/systemctl", action, unit],
             lambda line: set_status(f"{unit}: {line}"),
             lambda rc: set_status(f"systemctl {action} {unit}: {'BERHASIL' if rc == 0 else f'GAGAL ({rc})'}"),
         )
@@ -579,9 +579,9 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     proton_log_buf = Gtk.TextBuffer()
     upd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     for label, subcmd in (
-        ("Cek Update Proton", ["closure-proton-update", "check"]),
-        ("Perbarui Proton (Independen)", ["pkexec", "closure-proton-update", "update"]),
-        ("Rollback Proton", ["pkexec", "closure-proton-update", "rollback"]),
+        ("Cek Update Proton", ["/usr/local/bin/closure-proton-update", "check"]),
+        ("Perbarui Proton (Independen)", ["pkexec", "/usr/local/bin/closure-proton-update", "update"]),
+        ("Rollback Proton", ["pkexec", "/usr/local/bin/closure-proton-update", "rollback"]),
     ):
         b = Gtk.Button(label=label)
         b.connect(
@@ -677,7 +677,8 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             if not validate_package_name(pkg_name):
                 set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
                 return
-            argv = ["pkexec", "/usr/bin/pacman", "-S", "--noconfirm", "--needed", pkg_name]
+            # Full sync + upgrade prevents partial-upgrade breakage on Arch and works on fresh Live ISO
+            argv = ["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm", "--needed", pkg_name]
         elif verb == "remove":
             if not validate_package_name(pkg_name):
                 set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
@@ -857,39 +858,59 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tab7.pack_start(c_scroll, True, True, 4)
     tabs.append_page(tab7, Gtk.Label(label=TABS[6][1]))
 
+    refresh_busy = {"active": False}
+
     def refresh_dashboard() -> bool:
-        zram_lbl.set_text(read_zram_summary())
-        groups = read_group_stats()
-        if groups:
-            lines = [f"  • {k}: {v:.1f} MB" for k, v in groups.items()]
-            group_lbl.set_text("Penggunaan RAM per Grup Aplikasi:\n" + "\n".join(lines))
+        """Collects dashboard telemetry on a background thread so GTK never stutters on Dual-Core hardware."""
+        if refresh_busy["active"]:
+            return True
+        refresh_busy["active"] = True
 
-        try:
-            probe_cmd = (
-                ["closure-proton", "--probe"]
-                if shutil.which("closure-proton")
-                else [sys.executable, str(Path(__file__).resolve().parent / "closure_proton_runner.py"), "--probe"]
-            )
-            p_out = subprocess.check_output(probe_cmd, text=True, timeout=2)
-            p_data = json.loads(p_out)
-            proton_info_lbl.set_text(
-                f"Engine: {p_data.get('runtime_engine')} ({p_data.get('runtime_source')})\n"
-                f"Native .exe (binfmt_misc): {p_data.get('binfmt_native_exe_enabled')} | "
-                f"Sync: {p_data.get('sync_mode')} | Updater Independen: {p_data.get('decoupled_updater_available')}"
-            )
-        except Exception:
-            pass
+        def _collect() -> None:
+            try:
+                z_txt = read_zram_summary()
+                groups = read_group_stats()
+                p_txt: Optional[str] = None
+                try:
+                    probe_cmd = (
+                        ["closure-proton", "--probe"]
+                        if shutil.which("closure-proton")
+                        else [sys.executable, str(Path(__file__).resolve().parent / "closure_proton_runner.py"), "--probe"]
+                    )
+                    p_out = subprocess.check_output(probe_cmd, text=True, timeout=2)
+                    p_data = json.loads(p_out)
+                    p_txt = (
+                        f"Engine: {p_data.get('runtime_engine')} ({p_data.get('runtime_source')})\n"
+                        f"Native .exe (binfmt_misc): {p_data.get('binfmt_native_exe_enabled')} | "
+                        f"Sync: {p_data.get('sync_mode')} | Updater Independen: {p_data.get('decoupled_updater_available')}"
+                    )
+                except Exception:
+                    pass
+                st = query_cardinal({"cmd": "status"})
 
-        st = query_cardinal({"cmd": "status"})
-        cnt = st.get("counters", {})
-        cardinal_hdr.set_text(
-            f"Status: {st.get('status')} | Gaming Freeze: {st.get('gaming_mode', False)} | "
-            f"Total Heal: {cnt.get('total_recoveries', 0)} (Core:{cnt.get('core_recoveries', 0)} "
-            f"UI:{cnt.get('ui_recoveries', 0)} App:{cnt.get('app_recoveries', 0)} Proton:{cnt.get('proton_recoveries', 0)})"
-        )
-        events = st.get("recent_events", [])
-        log_text = "\n".join(json.dumps(e) for e in reversed(events)) or "Belum ada anomali — seluruh subsistem optimal."
-        log_view.get_buffer().set_text(log_text)
+                def _apply() -> bool:
+                    zram_lbl.set_text(z_txt)
+                    if groups:
+                        lines = [f"  • {k}: {v:.1f} MB" for k, v in groups.items()]
+                        group_lbl.set_text("Penggunaan RAM per Grup Aplikasi:\n" + "\n".join(lines))
+                    if p_txt:
+                        proton_info_lbl.set_text(p_txt)
+                    cnt = st.get("counters", {})
+                    cardinal_hdr.set_text(
+                        f"Status: {st.get('status')} | Gaming Freeze: {st.get('gaming_mode', False)} | "
+                        f"Total Heal: {cnt.get('total_recoveries', 0)} (Core:{cnt.get('core_recoveries', 0)} "
+                        f"UI:{cnt.get('ui_recoveries', 0)} App:{cnt.get('app_recoveries', 0)} Proton:{cnt.get('proton_recoveries', 0)})"
+                    )
+                    events = st.get("recent_events", [])
+                    log_text = "\n".join(json.dumps(e) for e in reversed(events)) or "Belum ada anomali — seluruh subsistem optimal."
+                    log_view.get_buffer().set_text(log_text)
+                    return False
+
+                GLib.idle_add(_apply)
+            finally:
+                refresh_busy["active"] = False
+
+        threading.Thread(target=_collect, daemon=True).start()
         return True
 
     refresh_tasks()

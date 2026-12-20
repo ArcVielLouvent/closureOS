@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """
 Closure OS — Top-Right Telemetry & Status HUD
-Visual match for desktop mockup 1001498652.jpg:
+Visual match for desktop mockup:
   - Sharp Deep Crimson (#e60026) border over Pitch Black (#0b0b0b)
   - Digital clock (HH:MM) & date (MM:DD / YYYY)
-  - Live Wi-Fi, PipeWire Audio, Bluetooth, Battery/TLP status indicators
-  - Real-time CPU & RAM crimson progress bars + Cardinal SAO status
+  - Live Network, PipeWire Audio, Bluetooth, Battery/TLP status indicators (zero subprocess overhead)
+  - Real-time CPU & RAM crimson progress bars
 """
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -50,10 +47,31 @@ def read_ram_pct() -> float:
 def read_battery_text() -> str:
     for p in Path("/sys/class/power_supply").glob("BAT*"):
         cap = p / "capacity"
-        st = p / "status"
         if cap.exists():
             return f"BAT {cap.read_text().strip()}%"
     return "AC 100%"
+
+
+def read_net_badge() -> str:
+    try:
+        for iface in Path("/sys/class/net").iterdir():
+            if iface.name == "lo":
+                continue
+            state = (iface / "operstate").read_text().strip()
+            if state == "up":
+                return "NET:UP"
+    except Exception:
+        pass
+    return "NET:OFF"
+
+
+def read_bt_badge() -> str:
+    try:
+        if any(Path("/sys/class/bluetooth").glob("hci*")):
+            return "BT:ON"
+    except Exception:
+        pass
+    return "BT:RDY"
 
 
 def main() -> int:
@@ -101,7 +119,6 @@ def main() -> int:
     hbox.set_margin_end(12)
     win.add(hbox)
 
-    # Left: Clock & Date
     clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     lbl_time = Gtk.Label(label=time.strftime("%H:%M"))
     lbl_time.get_style_context().add_class("clock-big")
@@ -111,9 +128,8 @@ def main() -> int:
     clock_box.pack_start(lbl_date, False, False, 0)
     hbox.pack_start(clock_box, False, False, 0)
 
-    # Right: Status Icons + CPU & RAM Bars
     right_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-    lbl_hw = Gtk.Label(label="WIFI:ON  PW:48k  BT:ON  AC")
+    lbl_hw = Gtk.Label(label="NET:UP  PW:48k  BT:RDY  AC")
     lbl_hw.get_style_context().add_class("hud-icons")
     lbl_hw.set_xalign(0)
     right_box.pack_start(lbl_hw, False, False, 0)
@@ -149,7 +165,7 @@ def main() -> int:
         cpu_bar.set_fraction(cpu_pct / 100.0)
         ram_lbl.set_text(f"RAM {ram_pct:.1f}%")
         ram_bar.set_fraction(ram_pct / 100.0)
-        lbl_hw.set_text(f"NET:UP  PW:48k  BT:RDY  {read_battery_text()}")
+        lbl_hw.set_text(f"{read_net_badge()}  PW:48k  {read_bt_badge()}  {read_battery_text()}")
         try:
             Path("/tmp/closure-hud-ready.json").write_text(
                 json.dumps({"running": True, "cpu_pct": round(cpu_pct, 2), "ram_pct": round(ram_pct, 2)}),

@@ -2,7 +2,7 @@
 """
 Closure OS — In-Guest Full End-to-End Verification Suite (Arch Linux Minimal)
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
-  1. Boot sequence, 6-stage Plymouth assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2
+  1. Boot sequence, 6-stage Plymouth assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2, autologin group
   2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, native libpam valid/invalid auth)
   3. Desktop UI & Zero-Terminal GUIs (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst,
      Polkit-GNOME, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/ARandR/Brightnessctl/NM-GUI)
@@ -101,12 +101,16 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert (ply_dir / "closure-boot.script").exists()
     assert (ply_dir / "closure-logo-64.png").exists()
     assert Path("/etc/systemd/zram-generator.conf").exists()
+    assert Path("/usr/libexec/closure-os/firstboot-init.sh").exists()
     assert not Path("/etc/systemd/system/closure-wine-proton.slice").exists()
 
     os_rel = Path("/etc/os-release").read_text()
     assert "Closure OS" in os_rel and "ID_LIKE=arch" in os_rel
     assert Path("/sys/fs/cgroup/cgroup.controllers").exists(), "cgroups v2 not active"
     assert bool(shutil.which("pacman")), "Arch pacman binary missing"
+
+    groups_out = run_cmd(["id", "-nG", "closure"]).stdout
+    assert "wheel" in groups_out and "autologin" in groups_out and "sshusers" in groups_out, f"Missing groups on closure: {groups_out}"
     return {"stages_verified": len(stages), "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
 
 
@@ -126,9 +130,9 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
     gui_auth = run_cmd(
         [
             "su", "-", "closure", "-c",
-            "DISPLAY=:0 python3 /usr/lib/closure-os/auth/closure_greeter.py --user closure --auto-login-password closure"
+            "DISPLAY=:0 XAUTHORITY=/home/closure/.Xauthority python3 /usr/lib/closure-os/auth/closure_greeter.py --user closure --auto-login-password closure"
         ],
-        timeout=25,
+        timeout=35,
     )
     return {
         "valid_auth_passed": True,
@@ -174,18 +178,24 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
     }
     assert gui_tools["pkexec"] and gui_tools["pavucontrol"], f"Essential zero-terminal GUI tools missing: {gui_tools}"
 
-    time.sleep(3)
-    ps = run_cmd(["ps", "-ef"]).stdout
-    ui_procs = {
-        "xorg_running": "Xorg" in ps,
-        "i3_running": "i3" in ps,
-        "topbar_running": "closure_topbar.py" in ps,
-        "dock_running": "closure_dock.py" in ps,
-        "hud_running": "closure_hud.py" in ps,
-        "companion_running": "closure_companion.py" in ps,
-        "dunst_running": "dunst" in ps,
-    }
-    assert ui_procs["xorg_running"], "Xorg display server is not running"
+    # Smart retry loop for LightDM + Xorg + i3 desktop startup under TCG software emulation
+    ui_procs: Dict[str, bool] = {}
+    for _ in range(12):
+        ps = run_cmd(["ps", "-ef"]).stdout
+        ui_procs = {
+            "xorg_running": "Xorg" in ps,
+            "i3_running": "i3" in ps,
+            "topbar_running": "closure_topbar.py" in ps,
+            "dock_running": "closure_dock.py" in ps,
+            "hud_running": "closure_hud.py" in ps,
+            "companion_running": "closure_companion.py" in ps,
+            "dunst_running": "dunst" in ps,
+        }
+        if ui_procs["xorg_running"] and ui_procs["i3_running"]:
+            break
+        time.sleep(2)
+
+    assert ui_procs.get("xorg_running"), f"Xorg display server is not running: {ui_procs}"
     return {
         "logos_verified": len(logo_paths),
         "characters_and_oktordus_verified": len(chars),
@@ -232,7 +242,7 @@ def test_05_integrated_proton_subsystem_and_decoupled_updater() -> Dict[str, Any
             "su", "-", "closure", "-c",
             "closure-proton --prefix e2e-proton-app cmd /c 'echo CLOSURE_PROTON_APP_OK'"
         ],
-        timeout=90,
+        timeout=150,
     )
     assert win_run.returncode == 0, f"Windows cmd.exe via Proton failed: {win_run.stdout} {win_run.stderr}"
     assert "CLOSURE_PROTON_APP_OK" in win_run.stdout, f"Unexpected Proton output: {win_run.stdout}"
@@ -336,7 +346,6 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert canary.read_text(encoding="utf-8") == original
     assert query_cardinal({"cmd": "verify_integrity"})["healthy"] is True
 
-    # Arch pacman package integrity audit (`pacman -Dk` + `pacman -Qkk`)
     heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
     assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True
 
@@ -402,8 +411,8 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
             s["cardinal_status"] = "UNREACHABLE"
         samples.append(s)
 
-    stress_out, stress_err = stress_proc.communicate(timeout=30)
-    proton_out, proton_err = proton_proc.communicate(timeout=45)
+    stress_out, stress_err = stress_proc.communicate(timeout=45)
+    proton_out, proton_err = proton_proc.communicate(timeout=120)
     after = sample_guest_resources()
 
     post_cardinal = query_cardinal({"cmd": "status"})

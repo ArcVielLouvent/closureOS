@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-Closure OS — Host-Side QEMU E2E Orchestrator for GitHub Actions
+Closure OS — Host-Side QEMU E2E Orchestrator for GitHub Actions (Arch Linux Minimal)
 Boots the actual built Closure OS ISO inside QEMU with virtual hardware:
-  - Virtual Network (virtio-net), Audio (intel-hda + hda-duplex), Display (virtio-vga),
+  - Virtual Network (virtio-net), Audio (intel-hda + hda-duplex), Display (std VGA),
     QMP control socket (real framebuffer screenshots), and Serial console (ttyS0).
 Lifecycle validated end-to-end:
-  1. Power On & GRUB -> Kernel -> Plymouth 6-stage boot (captures boot screenshot)
-  2. Reaches systemd + LightDM/X11 + Stage 7 Auth & Desktop UI (captures UI screenshots)
-  3. Runs /opt/closure-os/tests/guest_e2e_suite.py INSIDE Closure OS over serial console
+  1. Power On & Syslinux/GRUB -> linux-zen Kernel -> Plymouth 6-stage boot (captures boot screenshot)
+  2. Reaches systemd + firstboot-init + LightDM/i3 + Stage 7 Auth & Desktop UI (captures UI screenshots)
+  3. Performs deterministic serial shell handshake (`CLOSURE_SHELL_READY`) and runs
+     `/opt/closure-os/tests/guest_e2e_suite.py` INSIDE Closure OS over serial console
   4. Captures stress-test screenshot & extracts full guest E2E JSON report
   5. Issues clean shutdown (`systemctl poweroff`) and verifies VM powers off cleanly (exit 0)
 """
@@ -96,7 +97,7 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", required=True, help="Directory for E2E reports, logs, & screenshots")
     parser.add_argument("--ram-mb", type=int, default=3072)
     parser.add_argument("--cpus", type=int, default=2)
-    parser.add_argument("--boot-timeout", type=int, default=360)
+    parser.add_argument("--boot-timeout", type=int, default=420)
     args = parser.parse_args()
 
     iso_path = Path(args.iso).resolve()
@@ -137,7 +138,6 @@ def main() -> int:
     ser: Optional[socket.socket] = None
 
     try:
-        # Wait for sockets to initialize
         for _ in range(30):
             if qmp_sock.exists() and serial_sock_path.exists():
                 break
@@ -149,42 +149,45 @@ def main() -> int:
         ser.setblocking(False)
 
         with serial_log_path.open("w", encoding="utf-8") as slog:
-            # Capture early boot / GRUB / Plymouth animation frames
-            time.sleep(6)
+            time.sleep(8)
             qmp.screendump(shots_dir / "01_boot.ppm", shots_dir / "01_boot_plymouth.png")
 
-            print("[QEMU-E2E] Waiting for Closure OS login prompt on ttyS0...", flush=True)
+            print("[QEMU-E2E] Waiting for Closure OS root shell prompt on ttyS0...", flush=True)
             ok, _ = wait_for_serial_marker(
                 ser,
-                ["root@closure-os", "closure-os login:", "# "],
+                ["root@closure-os", "closure-os login:"],
                 timeout_s=args.boot_timeout,
                 log_file=slog,
             )
             if not ok:
                 qmp.screendump(shots_dir / "timeout_state.ppm", shots_dir / "timeout_state.png")
-                raise RuntimeError("Closure OS did not reach console prompt within boot timeout!")
+                raise RuntimeError("Closure OS did not reach root console prompt within boot timeout!")
+
+            # Deterministic shell handshake before starting E2E
+            time.sleep(2)
+            ser.sendall(b"\nexport TERM=xterm\necho CLOSURE_SHELL_READY\n")
+            ready, _ = wait_for_serial_marker(ser, ["CLOSURE_SHELL_READY"], timeout_s=30, log_file=slog)
+            if not ready:
+                raise RuntimeError("Serial root shell did not acknowledge CLOSURE_SHELL_READY handshake!")
 
             qmp.screendump(shots_dir / "02_desktop_ready.ppm", shots_dir / "02_desktop_ready.png")
 
-            # Ensure shell readiness & execute in-guest E2E suite
-            ser.sendall(b"\nexport TERM=xterm\npython3 /opt/closure-os/tests/guest_e2e_suite.py; echo E2E_EXIT_CODE=$?\n")
-            print("[QEMU-E2E] Running full in-guest E2E test suite inside Closure OS...", flush=True)
+            ser.sendall(b"python3 /opt/closure-os/tests/guest_e2e_suite.py; echo E2E_EXIT_CODE=$?\n")
+            print("[QEMU-E2E] Running full 10-phase in-guest E2E test suite inside Closure OS...", flush=True)
 
-            # Capture mid-run desktop/stress screenshot
             time.sleep(25)
             qmp.screendump(shots_dir / "03_e2e_active.ppm", shots_dir / "03_e2e_active.png")
 
             done, out_buf = wait_for_serial_marker(
                 ser,
                 ["E2E_EXIT_CODE="],
-                timeout_s=420,
+                timeout_s=600,
                 log_file=slog,
             )
             qmp.screendump(shots_dir / "04_post_stress.ppm", shots_dir / "04_post_stress.png")
             if not done:
                 raise RuntimeError("In-guest E2E suite timed out before completion!")
 
-            # Extract embedded JSON report
             begin_tag = "===CLOSURE_E2E_JSON_BEGIN==="
             end_tag = "===CLOSURE_E2E_JSON_END==="
             guest_report = {}
@@ -193,17 +196,16 @@ def main() -> int:
                 guest_report = json.loads(raw_json)
                 (art_dir / "guest_e2e_report.json").write_text(json.dumps(guest_report, indent=2), encoding="utf-8")
 
-            # Trigger clean OS shutdown and verify poweroff
             print("[QEMU-E2E] Initiating clean Closure OS shutdown...", flush=True)
             ser.sendall(b"systemctl poweroff\n")
             time.sleep(3)
             qmp.screendump(shots_dir / "05_shutdown.ppm", shots_dir / "05_shutdown.png")
 
             try:
-                qemu_rc = qemu_proc.wait(timeout=90)
+                qemu_rc = qemu_proc.wait(timeout=120)
             except subprocess.TimeoutExpired:
                 qemu_proc.terminate()
-                raise RuntimeError("Closure OS failed to power off cleanly within 90s!")
+                raise RuntimeError("Closure OS failed to power off cleanly within 120s!")
 
             shutdown_ok = qemu_rc == 0
             summary = {
