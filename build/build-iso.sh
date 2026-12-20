@@ -17,6 +17,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 CLOSURE_VERSION="${CLOSURE_VERSION:-1.0.0}"
 CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON:-0}"
+CLOSURE_SQUASHFS_COMP="${CLOSURE_SQUASHFS_COMP:-xz}"
 WORK_DIR="${WORK_DIR:-/tmp/closure-archiso-work}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
 ISO_NAME="${ISO_NAME:-closure-os-${CLOSURE_VERSION}-x86_64.iso}"
@@ -32,6 +33,7 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
             -e CLOSURE_IN_ARCH_CONTAINER=1 \
             -e CLOSURE_VERSION="${CLOSURE_VERSION}" \
             -e CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON}" \
+            -e CLOSURE_SQUASHFS_COMP="${CLOSURE_SQUASHFS_COMP}" \
             -e ISO_NAME="${ISO_NAME}" \
             -e OUT_DIR="/workspace/dist" \
             -e WORK_DIR="/tmp/closure-archiso-work" \
@@ -171,7 +173,7 @@ EOF
 cat > "${AIROOTFS}/etc/mkinitcpio.conf.d/archiso.conf" <<'EOF'
 HOOKS=(base udev plymouth microcode modconf kms memdisk archiso archiso_loop_mnt block filesystems keyboard)
 COMPRESSION="zstd"
-COMPRESSION_OPTIONS=(-c -T0 --auto-threads=logical --long -6)
+COMPRESSION_OPTIONS=(-c -T0 --auto-threads=logical --long -19)
 EOF
 
 cat > "${AIROOTFS}/etc/mkinitcpio.d/linux-zen.preset" <<'EOF'
@@ -511,6 +513,13 @@ APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesi
 EOF
 
 # 11. Write Closure OS ArchISO profiledef.sh (modern archiso bootmodes)
+# Default SquashFS uses xz + x86 BCJ filter (official Arch releng standard) to keep ISO well below 2 GiB GitHub Release cap.
+if [[ "${CLOSURE_SQUASHFS_COMP}" == "zstd" ]]; then
+    SQUASHFS_OPTS="('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')"
+else
+    SQUASHFS_OPTS="('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')"
+fi
+
 cat > "${PROFILE_DIR}/profiledef.sh" <<EOF
 #!/usr/bin/env bash
 iso_name="closure-os"
@@ -524,7 +533,7 @@ bootmodes=('bios.syslinux' 'uefi.grub')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '6' '-b' '1M')
+airootfs_image_tool_options=${SQUASHFS_OPTS}
 bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
 file_permissions=(
   ["/etc/sudoers.d/closure"]="0:0:440"
@@ -544,7 +553,7 @@ file_permissions=(
 )
 EOF
 
-log "Building hybrid BIOS + UEFI ArchISO via mkarchiso -> ${OUT_DIR}/${ISO_NAME}..."
+log "Building hybrid BIOS + UEFI ArchISO via mkarchiso (squashfs=${CLOSURE_SQUASHFS_COMP}) -> ${OUT_DIR}/${ISO_NAME}..."
 mkarchiso -v -w "${MKARCHISO_WORK}" -o "${OUT_DIR}" "${PROFILE_DIR}"
 
 BUILT_ISO="$(ls -1t "${OUT_DIR}"/closure-os-*.iso | head -n1)"
