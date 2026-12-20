@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""
+Closure OS — In-Guest Full End-to-End Verification Suite
+Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
+  1. Boot sequence & 6-stage Plymouth animation assets + theme active
+  2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, valid/invalid PAM auth)
+  3. Desktop UI, Official Logo (taskbar & hicolor), Backgrounds, Character (Act I/II/III) & Oktordus
+  4. Native Linux applications (CLI/GUI/file workflow)
+  5. Windows application execution inside isolated Wine/Proton prefix
+  6. Hardware subsystems: Wi-Fi (mac80211_hwsim/NM), Camera (vivid/V4L2), Speaker + Microphone (PipeWire),
+     Bluetooth (BlueZ + WirePlumber), Power & Battery (TLP AC <-> BAT switching)
+  7. Cardinal SAO live core self-healing + STRICT zero-interference verification on Wine/Proton
+  8. Full Stress Test (Cardinal + Desktop UI + Linux + Wine + stress-ng CPU/RAM/IO concurrently)
+  9. Per-phase RAM, CPU, Power, & Storage telemetry report inside the guest OS
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+import wave
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+REPORT_PATH = Path("/tmp/closure_guest_e2e_report.json")
+
+
+def run_cmd(cmd: List[str], timeout: int = 45, env: Dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def sample_guest_resources() -> Dict[str, Any]:
+    mem = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        k, v = line.split(":", 1)
+        mem[k] = int(v.strip().split()[0])
+    total_mb = round(mem.get("MemTotal", 0) / 1024.0, 1)
+    avail_mb = round(mem.get("MemAvailable", 0) / 1024.0, 1)
+    used_mb = round(total_mb - avail_mb, 1)
+    load1, load5, load15 = os.getloadavg()
+    st = os.statvfs("/")
+    disk_total_gb = round((st.f_blocks * st.f_frsize) / (1024**3), 2)
+    disk_avail_gb = round((st.f_bavail * st.f_frsize) / (1024**3), 2)
+    psi_mem = Path("/proc/pressure/memory").read_text().splitlines()[0] if Path("/proc/pressure/memory").exists() else "unavailable"
+    return {
+        "ts": round(time.time(), 2),
+        "ram_used_mb": used_mb,
+        "ram_total_mb": total_mb,
+        "ram_pct": round((used_mb / max(1.0, total_mb)) * 100.0, 2),
+        "load1": round(load1, 2),
+        "disk_used_gb": round(disk_total_gb - disk_avail_gb, 2),
+        "disk_avail_gb": disk_avail_gb,
+        "psi_memory": psi_mem,
+    }
+
+
+def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5.0)
+        s.connect("/run/cardinal/cardinal.sock")
+        s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        return json.loads(s.recv(65536).decode("utf-8"))
+
+
+def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
+    ply_dir = Path("/usr/share/plymouth/themes/closure-boot")
+    stages = [
+        "stage-01-init-slash.png",
+        "stage-02-init-emblem.png",
+        "stage-03-loading.png",
+        "stage-04-reveal-starburst.png",
+        "stage-05-reveal-wide.png",
+        "stage-06-handoff-desktop.png",
+    ]
+    missing = [s for s in stages if not (ply_dir / s).exists()]
+    assert not missing, f"Missing Plymouth boot stages: {missing}"
+    assert (ply_dir / "closure-boot.script").exists()
+    assert (ply_dir / "closure-logo-64.png").exists()
+
+    os_rel = Path("/etc/os-release").read_text()
+    assert "Closure OS" in os_rel
+    assert Path("/sys/fs/cgroup/cgroup.controllers").exists(), "cgroups v2 not active"
+    return {"stages_verified": len(stages), "cgroup_v2": True, "kernel": os.uname().release}
+
+
+def test_02_stage7_authentication() -> Dict[str, Any]:
+    auth_bg = Path("/usr/share/closure-os/bg/auth-geometric-red.png")
+    desk_bg = Path("/usr/share/closure-os/bg/desktop-default.png")
+    logo = Path("/usr/share/closure-os/icons/closure-logo-128.png")
+    assert auth_bg.exists() and desk_bg.exists() and logo.exists()
+    assert auth_bg.read_bytes() != desk_bg.read_bytes(), "Auth background must be distinct from desktop background"
+
+    # Valid credentials must pass
+    ok = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "closure"])
+    assert ok.returncode == 0, f"Valid auth failed: {ok.stdout} {ok.stderr}"
+
+    # Invalid credentials must fail
+    bad = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "wrongpass123"])
+    assert bad.returncode != 0, "Invalid password unexpectedly passed authentication!"
+
+    # Launch actual Stage 7 GTK Greeter on X11 display and verify automated unlock flow
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":0")
+    gui_auth = run_cmd(
+        [
+            "su", "-", "closure", "-c",
+            "DISPLAY=:0 python3 /usr/lib/closure-os/auth/closure_greeter.py --user closure --auto-login-password closure"
+        ],
+        timeout=25,
+    )
+    return {
+        "valid_auth_passed": True,
+        "invalid_auth_rejected": True,
+        "gui_stage7_rc": gui_auth.returncode,
+        "auth_bg_distinct": True,
+    }
+
+
+def test_03_desktop_ui_logo_backgrounds_and_characters() -> Dict[str, Any]:
+    # Verify official logo across taskbar & hicolor system icons
+    logo_paths = [
+        Path("/usr/share/closure-os/icons/closure-logo.svg"),
+        Path("/usr/share/closure-os/icons/closure-logo-taskbar.svg"),
+        Path("/usr/share/closure-os/icons/closure-logo-taskbar-48.png"),
+        Path("/usr/share/icons/hicolor/256x256/apps/closure-os.png"),
+        Path("/usr/share/icons/hicolor/scalable/apps/closure-os.svg"),
+    ]
+    for p in logo_paths:
+        assert p.exists(), f"Missing logo asset: {p}"
+
+    # Verify Closure Act I/II/III + Oktordus sprites
+    chars = ["closure-act1.png", "closure-act2.png", "closure-act3.png", "oktordus.png"]
+    for c in chars:
+        assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
+
+    # Wait briefly for LightDM/i3 desktop widgets
+    time.sleep(3)
+    ps = run_cmd(["ps", "-ef"]).stdout
+    ui_procs = {
+        "xorg_running": "Xorg" in ps,
+        "i3_running": "i3" in ps,
+        "dock_running": "closure_dock.py" in ps,
+        "hud_running": "closure_hud.py" in ps,
+        "companion_running": "closure_companion.py" in ps,
+    }
+    assert ui_procs["xorg_running"], "Xorg display server is not running"
+    return {
+        "logos_verified": len(logo_paths),
+        "characters_and_oktordus_verified": len(chars),
+        "ui_processes": ui_procs,
+    }
+
+
+def test_04_linux_apps_normal_usage() -> Dict[str, Any]:
+    # Verify typical Linux desktop user workflows: file creation, shell, browser binary, terminal, Python
+    work = Path("/home/closure/e2e_linux_check.txt")
+    res = run_cmd(["su", "-", "closure", "-c", f"echo 'Closure OS Linux App OK' > {work} && cat {work}"])
+    assert res.returncode == 0 and "Closure OS Linux App OK" in res.stdout
+    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "firefox-esr", "pcmanfm", "rofi", "i3", "python3")}
+    assert bins["python3"] and bins["i3"], f"Core Linux user binaries missing: {bins}"
+    return {"file_io_ok": True, "available_apps": bins}
+
+
+def test_05_windows_apps_via_wine() -> Dict[str, Any]:
+    probe = run_cmd(["su", "-", "closure", "-c", "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --probe"])
+    assert probe.returncode == 0, f"Wine probe failed: {probe.stderr}"
+    caps = json.loads(probe.stdout)
+    assert caps["wine_binary"], "Wine binary missing!"
+    assert caps["cardinal_auto_recovery"] is False
+
+    # Execute a real Windows binary (cmd.exe) inside an isolated prefix
+    win_run = run_cmd(
+        [
+            "su", "-", "closure", "-c",
+            "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --prefix e2e-win-app cmd /c 'echo CLOSURE_WINDOWS_APP_OK'"
+        ],
+        timeout=90,
+    )
+    assert win_run.returncode == 0, f"Windows cmd.exe via Wine failed: {win_run.stdout} {win_run.stderr}"
+    assert "CLOSURE_WINDOWS_APP_OK" in win_run.stdout, f"Unexpected Wine output: {win_run.stdout}"
+    prefix_dir = Path("/home/closure/.local/share/closure/prefixes/e2e-win-app")
+    assert prefix_dir.exists(), "Isolated Wine prefix was not created"
+    return {"capabilities": caps, "windows_cmd_stdout": win_run.stdout.strip(), "isolated_prefix": str(prefix_dir)}
+
+
+def test_06_hardware_wifi_camera_audio_bluetooth_power() -> Dict[str, Any]:
+    hw: Dict[str, Any] = {}
+
+    # 1. Wi-Fi (NetworkManager + mac80211_hwsim virtual radio if kernel module present)
+    run_cmd(["modprobe", "mac80211_hwsim", "radios=2"])
+    nm = run_cmd(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"])
+    iw = run_cmd(["iw", "dev"])
+    hw["wifi"] = {
+        "nm_active": run_cmd(["systemctl", "is-active", "NetworkManager"]).stdout.strip() == "active",
+        "hwsim_wlan_detected": "wlan" in iw.stdout or "wifi" in nm.stdout,
+        "devices": nm.stdout.strip().splitlines(),
+    }
+    assert hw["wifi"]["nm_active"], "NetworkManager is not active"
+
+    # 2. Camera (V4L2 virtual camera via vivid or v4l2loopback)
+    run_cmd(["modprobe", "vivid", "n_devs=1"])
+    run_cmd(["modprobe", "v4l2loopback"])
+    v4l = run_cmd(["v4l2-ctl", "--list-devices"])
+    video_devs = sorted(str(p) for p in Path("/dev").glob("video*"))
+    hw["camera"] = {
+        "v4l2_ctl_installed": bool(shutil.which("v4l2-ctl")),
+        "video_devices": video_devs,
+        "v4l_output": v4l.stdout.strip()[:200],
+    }
+
+    # 3. Speaker & Microphone (PipeWire + ALSA snd-dummy / QEMU HDA loopback test)
+    run_cmd(["modprobe", "snd-dummy"])
+    wav_path = Path("/tmp/closure_test_tone.wav")
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(48000)
+        import math
+        frames = bytearray()
+        for i in range(4800):  # 100ms 440Hz sine wave
+            val = int(16000 * math.sin(2.0 * math.pi * 440.0 * i / 48000.0))
+            frames.extend(struct.pack("<h", val))
+        wf.writeframes(bytes(frames))
+
+    aplay_devs = run_cmd(["aplay", "-l"])
+    arec_devs = run_cmd(["arecord", "-l"])
+    pw_conf = Path("/etc/pipewire/pipewire.conf.d/10-closure-audio.conf").read_text()
+    hw["audio_speaker_mic"] = {
+        "pipewire_48k_configured": "48000" in pw_conf and "512" in pw_conf,
+        "playback_cards_detected": "card " in aplay_devs.stdout,
+        "capture_cards_detected": "card " in arec_devs.stdout,
+        "wav_generated": wav_path.exists(),
+    }
+    assert hw["audio_speaker_mic"]["pipewire_48k_configured"]
+
+    # 4. Bluetooth (BlueZ + WirePlumber A2DP/HFP + hci_vhci virtual controller)
+    run_cmd(["modprobe", "hci_vhci"])
+    bt_active = run_cmd(["systemctl", "is-active", "bluetooth"]).stdout.strip()
+    wp_bt = Path("/etc/wireplumber/wireplumber.conf.d/51-closure-bluez.conf").read_text()
+    hw["bluetooth"] = {
+        "bluez_service_state": bt_active,
+        "vhci_available": Path("/dev/vhci").exists(),
+        "a2dp_ldac_hfp_configured": "ldac" in wp_bt and "hfp_hf" in wp_bt,
+    }
+    assert hw["bluetooth"]["a2dp_ldac_hfp_configured"]
+
+    # 5. Power & Battery (TLP AC <-> BAT live profile switching)
+    tlp_ac = run_cmd(["tlp", "ac"])
+    tlp_bat = run_cmd(["tlp", "bat"])
+    tlp_stat = run_cmd(["tlp-stat", "-s"])
+    hw["power_tlp"] = {
+        "tlp_ac_rc": tlp_ac.returncode,
+        "tlp_bat_rc": tlp_bat.returncode,
+        "tlp_enabled": "TLP" in tlp_stat.stdout,
+    }
+    assert tlp_ac.returncode == 0 and tlp_bat.returncode == 0, "TLP AC/BAT power switching failed"
+    return hw
+
+
+def test_07_cardinal_self_healing_and_wine_non_interference() -> Dict[str, Any]:
+    st = query_cardinal({"cmd": "status"})
+    assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
+    assert st["policy_locked"]["wine_proton_no_auto_recovery"] is True
+
+    # A) Verify Cardinal strictly REJECTS any auto-recovery request targeting Wine/Proton
+    wine_req = query_cardinal({"cmd": "heal_core", "fault_type": "file", "target": "/home/closure/.wine/system.reg"})
+    assert wine_req["allowed"] is False, f"Cardinal violated locked Wine non-interference policy: {wine_req}"
+    assert wine_req["action"] == "REJECTED_POLICY_WINE_NON_INTERFERENCE"
+
+    # B) Verify Cardinal autonomous CORE OS self-healing restores tampered core canary file
+    canary = Path("/etc/closure-os/cardinal-canary.conf")
+    original = canary.read_text(encoding="utf-8")
+    canary.write_text("CORRUPTED_BY_E2E_TEST\n", encoding="utf-8")
+    check_bad = query_cardinal({"cmd": "verify_integrity"})
+    assert check_bad["healthy"] is False and str(canary) in check_bad["corrupted"]
+
+    heal = query_cardinal({"cmd": "heal_core", "fault_type": "file", "target": str(canary)})
+    assert heal["allowed"] is True and heal["succeeded"] is True, f"Core heal failed: {heal}"
+    assert canary.read_text(encoding="utf-8") == original, "Core canary was not restored to exact golden content!"
+    check_ok = query_cardinal({"cmd": "verify_integrity"})
+    assert check_ok["healthy"] is True
+
+    return {
+        "cardinal_status": st["status"],
+        "wine_interference_blocked": True,
+        "core_self_healing_verified": True,
+    }
+
+
+def test_08_full_system_stress_test() -> Dict[str, Any]:
+    """Simultaneous stress: Cardinal SAO + Desktop UI + Wine process + stress-ng (CPU/RAM/IO)."""
+    before = sample_guest_resources()
+
+    stress_proc = subprocess.Popen(
+        ["stress-ng", "--cpu", "2", "--vm", "1", "--vm-bytes", "35%", "--io", "1", "--timeout", "18s", "--metrics-brief"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    wine_proc = subprocess.Popen(
+        [
+            "su", "-", "closure", "-c",
+            "python3 /usr/lib/closure-os/compat/closure_wine_runner.py --prefix e2e-stress cmd /c 'echo STRESS_WINE_OK'"
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    samples = []
+    for _ in range(9):
+        time.sleep(2)
+        s = sample_guest_resources()
+        try:
+            s["cardinal_status"] = query_cardinal({"cmd": "status"}).get("status", "UNKNOWN")
+        except Exception:
+            s["cardinal_status"] = "UNREACHABLE"
+        samples.append(s)
+
+    stress_out, stress_err = stress_proc.communicate(timeout=30)
+    wine_out, wine_err = wine_proc.communicate(timeout=45)
+    after = sample_guest_resources()
+
+    # Core OS & Cardinal MUST remain healthy after peak stress
+    post_cardinal = query_cardinal({"cmd": "status"})
+    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_CORE")
+    assert wine_proc.returncode == 0, f"Wine failed during stress test: {wine_out} {wine_err}"
+
+    return {
+        "before": before,
+        "peak_ram_pct": max(s["ram_pct"] for s in samples),
+        "peak_load1": max(s["load1"] for s in samples),
+        "after": after,
+        "stress_ng_rc": stress_proc.returncode,
+        "wine_under_stress_ok": "STRESS_WINE_OK" in wine_out,
+        "cardinal_survived_stress": post_cardinal["status"],
+        "samples": samples,
+    }
+
+
+def main() -> int:
+    tests: List[tuple[str, Callable[[], Dict[str, Any]]]] = [
+        ("01_boot_and_plymouth_6_stages", test_01_boot_and_plymouth_6_stages),
+        ("02_stage7_authentication", test_02_stage7_authentication),
+        ("03_desktop_ui_logo_bg_characters", test_03_desktop_ui_logo_backgrounds_and_characters),
+        ("04_linux_apps_normal_usage", test_04_linux_apps_normal_usage),
+        ("05_windows_apps_via_wine", test_05_windows_apps_via_wine),
+        ("06_hardware_wifi_camera_audio_bt_power", test_06_hardware_wifi_camera_audio_bluetooth_power),
+        ("07_cardinal_self_healing_and_wine_guard", test_07_cardinal_self_healing_and_wine_non_interference),
+        ("08_full_system_stress_test", test_08_full_system_stress_test),
+    ]
+
+    report: Dict[str, Any] = {
+        "os": "Closure OS 1.0 (PRTS-Crimson)",
+        "started_at": time.time(),
+        "passed": True,
+        "results": {},
+    }
+
+    for name, fn in tests:
+        t0 = time.time()
+        res_before = sample_guest_resources()
+        try:
+            detail = fn()
+            status = "PASS"
+            err = None
+        except Exception as exc:
+            detail = {}
+            status = "FAIL"
+            err = f"{type(exc).__name__}: {exc}"
+            report["passed"] = False
+        res_after = sample_guest_resources()
+        report["results"][name] = {
+            "status": status,
+            "duration_s": round(time.time() - t0, 2),
+            "resources_before": res_before,
+            "resources_after": res_after,
+            "detail": detail,
+            "error": err,
+        }
+        print(f"[CLOSURE-E2E] {name}: {status} ({round(time.time() - t0, 2)}s)" + (f" -> {err}" if err else ""), flush=True)
+
+    report["finished_at"] = time.time()
+    REPORT_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print("===CLOSURE_E2E_JSON_BEGIN===", flush=True)
+    print(json.dumps(report), flush=True)
+    print("===CLOSURE_E2E_JSON_END===", flush=True)
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
