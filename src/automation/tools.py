@@ -1,4 +1,4 @@
-"""Standard Tool Registry & Safe Executors for Closure OS MCP / Tool-Calling Daemon."""
+"""Standard Tool Registry & Safe Executors for Closure OS MCP / Tool-Calling Daemon (Arch Minimal)."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {
         "name": "cardinal.heal",
         "description": (
-            "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Debian packages (`dpkg`), "
+            "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Arch Linux packages (`pacman -Qkk`), "
             "Server units, Desktop UI, Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
         ),
         "inputSchema": {

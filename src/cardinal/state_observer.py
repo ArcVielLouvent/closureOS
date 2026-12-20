@@ -80,13 +80,11 @@ class StateObserver:
 
     def check_monitored_units(self) -> List[AnomalyEvent]:
         anomalies: List[AnomalyEvent] = []
-        # 1. Always verify core units
         for unit in self.cfg.core_units:
             ev = self._probe_unit(unit, classification="CORE_OS", only_if_enabled=False)
             if ev:
                 anomalies.append(ev)
 
-        # 2. Verify server units whenever they are enabled or in failed state
         for unit in self.cfg.server_units:
             ev = self._probe_unit(unit, classification="SERVER_SERVICE", only_if_enabled=True)
             if ev:
@@ -196,29 +194,38 @@ class StateObserver:
         )
 
     async def stream_journal_events(self, queue: "asyncio.Queue[AnomalyEvent]") -> None:
-        """Asynchronously tails journald JSON output with zero busy-wait CPU load."""
+        """Asynchronously tails journald JSON output with automatic reconnect on EOF."""
         cmd = ["journalctl", "-f", "-n", "0", "-o", "json", "-p", "err..emerg"]
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        except FileNotFoundError:
-            return
-
-        assert proc.stdout is not None
         while True:
-            raw = await proc.stdout.readline()
-            if not raw:
-                await asyncio.sleep(1.0)
-                continue
             try:
-                entry = json.loads(raw.decode("utf-8", errors="ignore"))
-                unit = entry.get("_SYSTEMD_UNIT") or entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "kernel"
-                msg = str(entry.get("MESSAGE", ""))
-                ev = self.classify_log_line(str(unit), msg)
-                if ev is not None:
-                    await queue.put(ev)
-            except Exception:
-                continue
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+            except FileNotFoundError:
+                return
+
+            assert proc.stdout is not None
+            try:
+                while True:
+                    raw = await proc.stdout.readline()
+                    if not raw:
+                        break
+                    try:
+                        entry = json.loads(raw.decode("utf-8", errors="ignore"))
+                        unit = entry.get("_SYSTEMD_UNIT") or entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "kernel"
+                        msg = str(entry.get("MESSAGE", ""))
+                        ev = self.classify_log_line(str(unit), msg)
+                        if ev is not None:
+                            await queue.put(ev)
+                    except Exception:
+                        continue
+            finally:
+                if proc.returncode is None:
+                    proc.terminate()
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        proc.kill()
+            await asyncio.sleep(2.0)

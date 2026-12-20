@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Cardinal SAO — Full-Spectrum Autonomous Self-Healing Helper for Closure OS
+# Cardinal SAO — Full-Spectrum Autonomous Self-Healing Helper for Closure OS (Arch Linux Minimal)
 # Supports recovery across ALL layers + safe desktop visual notifications via dunst:
 #   - unit          : Restart failed Core OS or Server OS systemd services
 #   - file          : Restore tampered/missing core files from golden backups
-#   - package       : Verify Debian packages (`dpkg --configure -a` / `dpkg --audit`) & reinstall broken packages
+#   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
 #   - cache         : Purge safe temporary OS, journal, & stale app caches
 #   - ui            : Restart crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
 #   - app           : Clean up hung/crashed Linux apps (respects unsaved-data whitelist)
@@ -54,21 +54,26 @@ case "${FAULT_TYPE}" in
         ;;
 
     package)
-        echo "[CARDINAL-HEAL] Running Debian package integrity check & repair for: ${TARGET}"
+        echo "[CARDINAL-HEAL] Running Arch Linux pacman integrity check & repair for: ${TARGET}"
+        # Safely remove stale pacman lock file ONLY if no active pacman process is running
+        if [[ -f /var/lib/pacman/db.lck ]] && ! pgrep -x pacman >/dev/null 2>&1; then
+            echo "[CARDINAL-HEAL] Removing stale /var/lib/pacman/db.lck (no active pacman process)."
+            rm -f /var/lib/pacman/db.lck
+        fi
+
         if [[ "${TARGET}" == "verify" || "${TARGET}" == "all" ]]; then
-            dpkg --configure -a >/dev/null 2>&1 || true
-            dpkg --audit || true
-            notify_desktop "Cardinal SAO // Package Audit" "Verifikasi paket OS (dpkg) selesai."
-            echo "[CARDINAL-HEAL] Package database audit & configuration check complete."
+            pacman -Dk >/dev/null 2>&1 || true
+            pacman -Qkk >/dev/null 2>&1 || true
+            notify_desktop "Cardinal SAO // Package Audit" "Verifikasi integritas paket Arch (pacman -Qkk) selesai."
+            echo "[CARDINAL-HEAL] Arch pacman database & file integrity check complete."
         else
-            if ! echo "${TARGET}" | grep -Eq '^[a-z0-9][a-z0-9+.-]+$'; then
-                echo "[CARDINAL-HEAL] Invalid Debian package name: ${TARGET}" >&2
+            if ! echo "${TARGET}" | grep -Eq '^[a-z0-9][a-z0-9@._+-]*$'; then
+                echo "[CARDINAL-HEAL] Invalid Arch package name: ${TARGET}" >&2
                 exit 45
             fi
-            dpkg --configure -a >/dev/null 2>&1 || true
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --no-install-recommends "${TARGET}"
-            notify_desktop "Cardinal SAO // Package Repaired" "Paket ${TARGET} berhasil diinstal ulang."
-            echo "[CARDINAL-HEAL] Package ${TARGET} reinstalled cleanly."
+            pacman -S --noconfirm "${TARGET}"
+            notify_desktop "Cardinal SAO // Package Repaired" "Paket Arch ${TARGET} berhasil diinstal ulang."
+            echo "[CARDINAL-HEAL] Arch package ${TARGET} reinstalled cleanly."
         fi
         ;;
 

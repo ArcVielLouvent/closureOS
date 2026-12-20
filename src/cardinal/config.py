@@ -1,4 +1,4 @@
-"""Full-Spectrum Configuration for Cardinal SAO on Closure OS (OS + UI + Linux Apps + Server + Integrated Proton)."""
+"""Full-Spectrum Configuration for Cardinal SAO on Closure OS (Arch Minimal: OS + pacman + UI + Apps + Server + Proton)."""
 
 from __future__ import annotations
 
@@ -88,8 +88,9 @@ class CardinalConfig:
         "dbus.service",
     )
 
+    # Arch Linux Server Mode units (OpenSSH uses `sshd.service`)
     server_units: Tuple[str, ...] = (
-        "ssh.service",
+        "sshd.service",
         "nftables.service",
         "fail2ban.service",
     )

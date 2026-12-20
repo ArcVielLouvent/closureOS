@@ -14,14 +14,14 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 PROFILE_BASE = Path.home() / ".config" / "closure-browser-profiles"
 DEFAULT_PROFILES = [f"profile-{i}" for i in range(1, 10)]
 
 
 def find_browser() -> str | None:
-    for cand in ("chromium", "google-chrome", "google-chrome-stable", "firefox-esr"):
+    for cand in ("chromium", "google-chrome", "google-chrome-stable", "firefox", "firefox-esr"):
         path = shutil.which(cand)
         if path:
             return path

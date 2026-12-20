@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Closure OS — Left Vertical Crimson Dock (Taskbar)
-Matches desktop mockup 1001498652.jpg:
+Matches desktop mockup:
   - Pitch Black surface (#0b0b0b) with sharp Deep Crimson border (#e60026)
   - Official Closure t-shirt emblem logo at top (launches Control Hub)
   - Quick-access buttons: >_ Terminal | Browser (Chrome/Firefox) | Files | VS Code | Control Hub/Settings | Companion | Power
@@ -19,17 +19,17 @@ LOGO_TASKBAR = Path("/usr/share/closure-os/icons/closure-logo-taskbar-48.png")
 
 
 def _resolve_browser_cmd() -> list[str]:
-    for b in ("chromium", "google-chrome", "firefox-esr", "firefox"):
+    for b in ("chromium", "google-chrome", "firefox", "firefox-esr"):
         if shutil.which(b):
             return [b]
-    return ["firefox-esr"]
+    return ["chromium"]
 
 
 def _resolve_code_cmd() -> list[str]:
     for ed in ("code", "codium", "code-oss"):
         if shutil.which(ed):
             return [ed]
-    return ["alacritty", "-e", "bash", "-lc", "echo 'VS Code not installed yet. Install via Closure Control Hub -> Aplikasi & Paket.'; read -r"]
+    return ["alacritty", "-e", "bash", "-lc", "echo 'VS Code belum terpasang. Pasang lewat Closure Control Hub -> Aplikasi & Paket atau pacman.'; read -r"]
 
 
 def main() -> int:
@@ -85,7 +85,6 @@ def main() -> int:
     vbox.set_margin_end(6)
     win.add(vbox)
 
-    # Top Button: Official Closure T-Shirt Emblem Logo
     logo_btn = Gtk.Button()
     logo_btn.get_style_context().add_class("dock-btn")
     logo_btn.set_tooltip_text("Closure OS Control Hub & Proton Manager")
@@ -98,7 +97,7 @@ def main() -> int:
     vbox.pack_start(logo_btn, False, False, 2)
 
     actions = [
-        (">_", "Terminal (Alacritty)", ["alacritty"]),
+        (">_", "Terminal Admin (Alacritty — Akses Penuh)", ["alacritty"]),
         ("WEB", "Browser (Memory Saver Enabled)", _resolve_browser_cmd()),
         ("DIR", "File Manager (PCManFM)", ["pcmanfm"]),
         ("DEV", "VS Code / IDE", _resolve_code_cmd()),

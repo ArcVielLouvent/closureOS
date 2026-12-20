@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-Closure OS — Graphical Disk Installer (GTK3 Frontend for /usr/local/bin/install-closure-os)
-Eliminates terminal usage when installing Closure OS from Live USB onto an internal SSD:
+Closure OS — Graphical Disk Installer (GTK3 Frontend for /usr/local/bin/install-closure-os — Arch Linux Minimal)
+Eliminates terminal usage when installing Closure OS from Live ArchISO USB onto an internal SSD:
   - Safely enumerates block disks via `lsblk -J` and excludes loop, zram, optical, and live-mounted disks
+    (including ArchISO `/run/archiso/bootmnt` and `/run/archiso/airootfs`)
   - Validates hostname, username, and target disk before execution
   - Shows explicit destructive-wipe confirmation dialog before invoking `pkexec /usr/local/bin/install-closure-os`
+    with `--yes --password-stdin` (matches Polkit `org.closureos.installer.run` directly and never exposes password in argv)
   - Streams live installer progress inside an embedded console view
 """
 
@@ -23,6 +25,14 @@ VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$")
 VALID_USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 LOGO_PATH = Path("/usr/share/closure-os/icons/closure-logo-64.png")
 
+PROTECTED_MOUNTPOINTS = (
+    "/",
+    "/run/archiso/bootmnt",
+    "/run/archiso/airootfs",
+    "/run/live/medium",
+    "/lib/live/mount/medium",
+)
+
 
 def filter_installable_disks(lsblk_data: Dict[str, Any]) -> List[Dict[str, str]]:
     """Filters `lsblk -J` output to real physical disks safe as installation targets."""
@@ -35,14 +45,13 @@ def filter_installable_disks(lsblk_data: Dict[str, Any]) -> List[Dict[str, str]]
         if name.startswith(("loop", "zram", "ram", "sr", "fd")):
             continue
 
-        # Exclude disk currently hosting / or /run/live/medium
         mounts: List[str] = []
         if dev.get("mountpoint"):
             mounts.append(str(dev["mountpoint"]))
         for ch in dev.get("children", []) or []:
             if ch.get("mountpoint"):
                 mounts.append(str(ch["mountpoint"]))
-        if any(m in ("/", "/run/live/medium", "/lib/live/mount/medium") for m in mounts):
+        if any(m in PROTECTED_MOUNTPOINTS for m in mounts):
             continue
 
         results.append(
@@ -83,6 +92,23 @@ def validate_install_params(disk_path: str, hostname: str, username: str, passwo
     return errors
 
 
+def build_install_argv(disk: str, hostname: str, username: str, profile: str) -> List[str]:
+    """Builds Polkit-aligned argv invoking /usr/local/bin/install-closure-os directly (no env wrapper)."""
+    return [
+        "pkexec",
+        "/usr/local/bin/install-closure-os",
+        "--yes",
+        "--hostname",
+        hostname,
+        "--username",
+        username,
+        "--profile",
+        profile,
+        "--password-stdin",
+        disk,
+    ]
+
+
 def launch_installer_gui() -> int:
     import gi
 
@@ -104,7 +130,7 @@ def launch_installer_gui() -> int:
     prov.load_from_data(css)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    win = Gtk.Window(title="Install Closure OS 1.0 (PRTS-Crimson)")
+    win = Gtk.Window(title="Install Closure OS 1.0 (PRTS-Crimson // Arch Minimal)")
     win.set_wmclass("ClosureInstaller", "ClosureInstaller")
     win.set_default_size(680, 520)
     win.connect("destroy", Gtk.main_quit)
@@ -116,7 +142,7 @@ def launch_installer_gui() -> int:
     if LOGO_PATH.exists():
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO_PATH), 40, 40, True)
         hdr.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-    t_lbl = Gtk.Label(label="CLOSURE OS // GRAPHICAL SSD INSTALLER")
+    t_lbl = Gtk.Label(label="CLOSURE OS // GRAPHICAL SSD INSTALLER (ARCH MINIMAL)")
     t_lbl.get_style_context().add_class("hdr")
     hdr.pack_start(t_lbl, False, False, 0)
     root.pack_start(hdr, False, False, 0)
@@ -225,19 +251,19 @@ def launch_installer_gui() -> int:
         pbar.set_text(f"Memasang Closure OS ke {disk}...")
 
         def _worker() -> None:
-            argv = [
-                "pkexec",
-                "env",
-                f"CLOSURE_HOSTNAME={hostname}",
-                f"CLOSURE_USERNAME={username}",
-                f"CLOSURE_PASSWORD={password}",
-                f"CLOSURE_INITIAL_PROFILE={profile}",
-                "/usr/local/bin/install-closure-os",
-                disk,
-            ]
+            argv = build_install_argv(disk, hostname, username, profile)
             try:
-                proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                assert proc.stdout is not None
+                proc = subprocess.Popen(
+                    argv,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                )
+                assert proc.stdin is not None and proc.stdout is not None
+                proc.stdin.write(password + "\n")
+                proc.stdin.flush()
+                proc.stdin.close()
                 for line in proc.stdout:
                     append_log(line.rstrip("\n"))
                     GLib.idle_add(lambda: (pbar.pulse(), False)[1])
@@ -265,7 +291,7 @@ def launch_installer_gui() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Closure OS Graphical Disk Installer")
+    parser = argparse.ArgumentParser(description="Closure OS Graphical Disk Installer (Arch Minimal)")
     parser.add_argument("--list-disks", action="store_true", help="Print safe installable disks as JSON")
     args = parser.parse_args()
 

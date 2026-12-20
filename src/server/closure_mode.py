@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Closure OS — Dual-Profile OS Mode Switcher (`closure-mode`)
+Closure OS — Dual-Profile OS Mode Switcher (`closure-mode`, Arch Linux Minimal)
 Switches cleanly between:
   - `desktop`: Workstation mode (graphical.target, LightDM/i3/HUD/Companion, PipeWire, Bluetooth, Desktop zram sysctl & TLP)
   - `server` : Headless Server mode (multi-user.target, GUI/Bluetooth stopped, TCP BBR + server sysctl,
-               OpenSSH hardened, nftables default-deny firewall, Server TLP without NIC/USB sleep)
+               OpenSSH hardened (`sshd.service`), nftables default-deny firewall, Server TLP without NIC/USB sleep)
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ ACTIVE_MODE_FILE = Path(os.environ.get("CLOSURE_ACTIVE_MODE_FILE", "/etc/closure
 SYSCTL_TARGET = Path(os.environ.get("CLOSURE_SYSCTL_TARGET", "/etc/sysctl.d/99-closure-sysctl.conf"))
 TLP_TARGET = Path(os.environ.get("CLOSURE_TLP_TARGET", "/etc/tlp.conf"))
 NFT_ACTIVE = Path(os.environ.get("CLOSURE_NFT_TARGET", "/etc/nftables.conf"))
+SSH_UNIT = "sshd.service"
 
 
 def _run(argv: List[str], dry_run: bool = False, timeout: int = 20) -> Dict[str, Any]:
@@ -67,6 +68,7 @@ def get_status() -> Dict[str, Any]:
     return {
         "mode": saved.get("mode", "desktop"),
         "switched_at": saved.get("switched_at"),
+        "sshd_unit": SSH_UNIT,
         "tcp_congestion_control": cc.read_text(encoding="utf-8").strip() if cc.exists() else "unknown",
         "default_qdisc": qdisc.read_text(encoding="utf-8").strip() if qdisc.exists() else "unknown",
         "vm_swappiness": swap.read_text(encoding="utf-8").strip() if swap.exists() else "unknown",
@@ -86,7 +88,7 @@ def switch_to_server(dry_run: bool = False) -> Dict[str, Any]:
             **_copy_profile(PROFILES_DIR / "99-closure-server-sysctl.conf", SYSCTL_TARGET, dry_run=dry_run),
         }
     )
-    steps.append({"step": "apply_sysctl", **_run(["sysctl", "-p", str(SYSCTL_TARGET)], dry_run=dry_run)})
+    steps.append({"step": "apply_sysctl", **_run(["sysctl", "-e", "-p", str(SYSCTL_TARGET)], dry_run=dry_run)})
 
     # 2. Switch TLP to Server power profile (zero NIC/USB sleep)
     steps.append(
@@ -102,17 +104,18 @@ def switch_to_server(dry_run: bool = False) -> Dict[str, Any]:
     steps.append({"step": "stop_lightdm", **_run(["systemctl", "stop", "lightdm.service"], dry_run=dry_run)})
     steps.append({"step": "stop_bluetooth", **_run(["systemctl", "stop", "bluetooth.service"], dry_run=dry_run)})
 
-    # 4. Validate & activate nftables firewall + hardened OpenSSH
+    # 4. Validate & activate nftables firewall + hardened Arch OpenSSH (sshd.service)
     nft_src = SERVER_DIR / "nftables-closure.conf"
     steps.append({"step": "install_nftables_conf", **_copy_profile(nft_src, NFT_ACTIVE, dry_run=dry_run)})
     steps.append({"step": "validate_nftables", **_run(["nft", "-c", "-f", str(nft_src)], dry_run=dry_run)})
     steps.append({"step": "apply_nftables", **_run(["nft", "-f", str(nft_src)], dry_run=dry_run)})
     steps.append({"step": "validate_sshd", **_run(["sshd", "-t"], dry_run=dry_run)})
-    steps.append({"step": "start_ssh", **_run(["systemctl", "start", "ssh.service"], dry_run=dry_run)})
+    steps.append({"step": "start_sshd", **_run(["systemctl", "start", SSH_UNIT], dry_run=dry_run)})
 
     state = {
         "mode": "server",
         "target": "multi-user.target",
+        "sshd_unit": SSH_UNIT,
         "switched_at": round(time.time(), 2),
         "dry_run": dry_run,
     }
@@ -133,7 +136,7 @@ def switch_to_desktop(dry_run: bool = False) -> Dict[str, Any]:
             **_copy_profile(PROFILES_DIR / "99-closure-desktop-sysctl.conf", SYSCTL_TARGET, dry_run=dry_run),
         }
     )
-    steps.append({"step": "apply_sysctl", **_run(["sysctl", "-p", str(SYSCTL_TARGET)], dry_run=dry_run)})
+    steps.append({"step": "apply_sysctl", **_run(["sysctl", "-e", "-p", str(SYSCTL_TARGET)], dry_run=dry_run)})
     steps.append(
         {
             "step": "install_desktop_tlp",

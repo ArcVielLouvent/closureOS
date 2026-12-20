@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Closure OS — Split Terminal & System Monitor Window
-Visual match for desktop mockup 1001498652.jpg (left interactive prompt + right live System Monitor).
+Closure OS — Split Terminal & System Monitor Window (Arch Linux Minimal)
+Visual match for desktop mockup (left interactive status + right live System Monitor).
 """
 
 from __future__ import annotations
@@ -57,18 +57,16 @@ def main() -> int:
     paned = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
     win.add(paned)
 
-    # Left Terminal Prompt Preview
     left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     left.get_style_context().add_class("pane-term")
     left.set_size_request(420, -1)
-    p_lbl = Gtk.Label(label="> > _\nClosure OS 1.0 (PRTS-Crimson)\nCardinal SAO: ACTIVE (Core Only)")
+    p_lbl = Gtk.Label(label="> > _\nClosure OS 1.0 (PRTS-Crimson // Arch Minimal)\nCardinal SAO: ACTIVE (Full-Spectrum)")
     p_lbl.get_style_context().add_class("prompt")
     p_lbl.set_xalign(0)
     p_lbl.set_yalign(0)
     left.pack_start(p_lbl, True, True, 0)
     paned.pack_start(left, True, True, 0)
 
-    # Right System Monitor
     right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     right.get_style_context().add_class("pane-mon")
     right.set_size_request(240, -1)

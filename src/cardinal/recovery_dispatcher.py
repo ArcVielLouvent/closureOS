@@ -1,4 +1,4 @@
-"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Core OS + Packages + UI + Apps + Server + Proton)."""
+"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Arch Minimal: Core OS + pacman + UI + Apps + Server + Proton)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class RecoveryDispatcher:
     Executes autonomous self-healing across every layer of Closure OS:
       - `unit`         : restarts failed Core OS or enabled Server OS systemd units
       - `file`         : restores tampered/missing core OS files from immutable golden backups
-      - `package`      : verifies Debian package integrity (`dpkg --verify`) & repairs/reinstalls broken packages
+      - `package`      : verifies Arch Linux package integrity (`pacman -Qkk` / `pacman -Dk`) & repairs broken packages
       - `cache`        : cleans safe temporary OS, journal, and stale app caches
       - `ui`           : restarts crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, Picom, Dunst)
       - `app`          : recovers hung/crashed Linux apps while protecting unsaved-data editors via whitelist

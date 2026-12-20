@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Cardinal SAO Main Event-Driven Daemon for Closure OS.
+Cardinal SAO Main Event-Driven Daemon for Closure OS (Arch Linux Minimal).
 Provides full-spectrum autonomous self-healing across the ENTIRE OS:
-  - Core OS units, files, Debian package integrity (`dpkg`), & kernel PSI containment
-  - Server OS units (SSH, nftables, fail2ban)
+  - Core OS units, files, Arch Linux package integrity (`pacman -Qkk`), & kernel PSI containment
+  - Server OS units (sshd.service, nftables.service, fail2ban.service)
   - Gaming Mode (`cgroup.freeze` on `closure-background.slice`)
   - Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
   - Native Linux applications (with unsaved-data whitelist protection)

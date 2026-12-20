@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Closure OS — One-Stop Control Hub (7-Tab Zero-Terminal Workstation & Server GUI)
-Replaces everyday Linux terminal administration with a responsive, non-blocking GTK3 interface:
+Closure OS — One-Stop Control Hub (7-Tab Zero-Terminal Workstation & Server GUI — Arch Linux Minimal)
+Daily tasks via responsive non-blocking GTK3 GUI, while Terminal (Alacritty / wheel sudo) remains
+the unrestricted supreme admin console:
   1. Monitor & Mode       : Live CPU/RAM/zram/Disk, per-group app RAM, Productivity/Gaming/Battery/Server modes, Brightness
-  2. Wi-Fi, BT & Audio    : Scan & connect Wi-Fi (nmcli), Bluetooth scan/pair/connect, PipeWire Speaker & Mic sliders, arandr/pavucontrol
-  3. Task & Service Mgr   : Interactive process Terminate/Kill (with unsaved-data guard) + cgroup freeze + systemd Start/Stop/Restart
+  2. Wi-Fi, BT & Audio    : Scan & connect Wi-Fi (nmcli), Bluetooth (BlueZ/Blueman), PipeWire Speaker & Mic sliders, ARandR/Pavucontrol
+  3. Task & Service Mgr   : Interactive process Terminate/Kill (unsaved-data guard) + cgroup freeze + systemd Start/Stop/Restart
   4. Proton Terintegrasi  : Active OS-level Proton status, independent Check/Update/Rollback, Prefix Manager & .exe runner
-  5. Aplikasi & Paket     : Curated 1-click app catalog, apt-cache search, Install/Uninstall/OS Upgrade with live output log
+  5. Aplikasi & Paket     : Curated Arch app catalog, `pacman -Ss`, Install/Remove/OS Upgrade (`pacman -Syu`) with live log
   6. Storage & Server     : USB/Disk auto-mount/eject (udisksctl), GUI OS Installer, SSH key adder, nftables port toggle, MCP audit
-  7. Cardinal SAO         : Live full-spectrum health, counters, readable event stream, and One-Click Recovery
+  7. Cardinal SAO         : Live full-spectrum health, counters, readable event stream, and One-Click Recovery (`pacman -Qkk`)
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -29,7 +31,7 @@ CARDINAL_SOCK = Path(os.environ.get("CARDINAL_SOCKET", "/run/cardinal/cardinal.s
 LOGO_PATH = Path("/usr/share/closure-os/icons/closure-logo-taskbar-64.png")
 MCP_AUDIT_LOG = Path("/var/log/closure-agentd-audit.jsonl")
 
-DEBIAN_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
+ARCH_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9@._+-]*$")
 SSH_PUBKEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521)\s+[A-Za-z0-9+/=]+(\s+.*)?$")
 
 UNSAVED_DATA_EDITORS = frozenset(
@@ -46,14 +48,15 @@ TABS: List[Tuple[str, str]] = [
     ("cardinal", "Cardinal SAO"),
 ]
 
+# Official Arch Linux [extra] / [core] curated packages
 CURATED_APP_CATALOG: List[Tuple[str, str, str]] = [
     ("Git (Version Control)", "git", "Kontrol versi kode sumber"),
-    ("Docker Engine", "docker.io", "Container runtime untuk dev & server"),
-    ("LibreOffice Suite", "libreoffice", "Pengolah dokumen, spreadsheet, presentasi"),
+    ("Docker Engine", "docker", "Container runtime untuk dev & server"),
+    ("LibreOffice Fresh", "libreoffice-fresh", "Pengolah dokumen, spreadsheet, presentasi"),
     ("VLC Media Player", "vlc", "Pemutar video & audio multi-format"),
     ("GIMP Image Editor", "gimp", "Editor gambar raster"),
     ("htop System Monitor", "htop", "Monitor proses interaktif"),
-    ("Python Pip & Venv", "python3-venv", "Lingkungan virtual Python"),
+    ("Python Pip", "python-pip", "Pengelola paket Python"),
     ("Node.js & npm", "nodejs", "Runtime JavaScript modern"),
     ("Tmux Multiplexer", "tmux", "Multiplexer sesi terminal"),
     ("Rsync Backup Tool", "rsync", "Sinkronisasi & backup berkas cepat"),
@@ -65,7 +68,7 @@ MANAGED_SERVICES: Tuple[str, ...] = (
     "NetworkManager.service",
     "tlp.service",
     "bluetooth.service",
-    "ssh.service",
+    "sshd.service",
     "nftables.service",
     "fail2ban.service",
     "lightdm.service",
@@ -73,7 +76,7 @@ MANAGED_SERVICES: Tuple[str, ...] = (
 
 
 def validate_package_name(pkg: str) -> bool:
-    return bool(DEBIAN_PKG_RE.match(pkg.strip()))
+    return bool(ARCH_PKG_RE.match(pkg.strip()))
 
 
 def validate_firewall_port(port_str: str) -> Optional[int]:
@@ -140,7 +143,7 @@ def read_group_stats() -> Dict[str, float]:
     if not script.exists():
         script = Path(__file__).resolve().parent.parent / "ui" / "chrome_profile_manager.py"
     try:
-        out = subprocess.check_output([sys.executable, str(script), "--stats"], text=True, timeout=3)
+        out = subprocess.check_output([sys.executable, str(script), "--stats"], text=True, timeout=2)
         return json.loads(out).get("group_ram_mb", {})
     except Exception:
         return {}
@@ -247,7 +250,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     prov.load_from_data(css)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    win = Gtk.Window(title="Closure OS — One-Stop Control Hub")
+    win = Gtk.Window(title="Closure OS — One-Stop Control Hub (Arch Minimal)")
     win.set_wmclass("ClosureControlHub", "ClosureControlHub")
     win.set_default_size(940, 620)
     win.connect("destroy", Gtk.main_quit)
@@ -259,9 +262,13 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     if LOGO_PATH.exists():
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO_PATH), 34, 34, True)
         hdr.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-    t_lbl = Gtk.Label(label="CLOSURE OS // ONE-STOP CONTROL HUB (ZERO-TERMINAL ADMIN)")
+    t_lbl = Gtk.Label(label="CLOSURE OS // ONE-STOP CONTROL HUB (ARCH MINIMAL)")
     t_lbl.get_style_context().add_class("hdr")
-    hdr.pack_start(t_lbl, False, False, 0)
+    hdr.pack_start(t_lbl, True, True, 0)
+    btn_admin_term = Gtk.Button(label=">_ Admin Terminal (Root/Wheel)")
+    btn_admin_term.set_tooltip_text("Akses terminal penuh tanpa pembatasan (otoritas tertinggi OS)")
+    btn_admin_term.connect("clicked", lambda *_: subprocess.Popen(["alacritty"]))
+    hdr.pack_end(btn_admin_term, False, False, 0)
     root.pack_start(hdr, False, False, 0)
 
     status_banner = Gtk.Label(label="Siap.")
@@ -340,13 +347,12 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     # =========================================================================
     tab2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
 
-    # Wi-Fi section
     w_hdr = Gtk.Label(label="WI-FI & JARINGAN (NetworkManager)")
     w_hdr.get_style_context().add_class("sec")
     w_hdr.set_xalign(0)
     tab2.pack_start(w_hdr, False, False, 0)
 
-    wifi_store = Gtk.ListStore(str, str, str, str)  # SSID, Signal, Security, Active
+    wifi_store = Gtk.ListStore(str, str, str, str)
     wifi_view = Gtk.TreeView(model=wifi_store)
     for i, col_title in enumerate(("SSID", "Sinyal", "Keamanan", "Status")):
         wifi_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
@@ -425,7 +431,6 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         wifi_btns.pack_start(b, True, True, 0)
     tab2.pack_start(wifi_btns, False, False, 2)
 
-    # Bluetooth section
     bt_hdr = Gtk.Label(label="BLUETOOTH (BlueZ + WirePlumber A2DP/LDAC/HFP)")
     bt_hdr.get_style_context().add_class("sec")
     bt_hdr.set_xalign(0)
@@ -442,7 +447,6 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         bt_btns.pack_start(b, True, True, 0)
     tab2.pack_start(bt_btns, False, False, 2)
 
-    # PipeWire Audio section
     au_hdr = Gtk.Label(label="AUDIO SPEAKER & MIKROFON (PipeWire 48kHz / Quantum 512)")
     au_hdr.get_style_context().add_class("sec")
     au_hdr.set_xalign(0)
@@ -479,7 +483,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     # =========================================================================
     tab3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
 
-    proc_store = Gtk.ListStore(int, str, str, str)  # PID, Name, CPU%, RAM MB
+    proc_store = Gtk.ListStore(int, str, str, str)
     proc_view = Gtk.TreeView(model=proc_store)
     for i, col_title in enumerate(("PID", "Proses", "CPU%", "RAM (MB)")):
         proc_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
@@ -608,7 +612,9 @@ def launch_gui(initial_tab: str = "monitor") -> int:
 
     def save_prefix_opts(*_a) -> None:
         name = pfx_entry.get_text().strip() or "default"
-        sys.path.insert(0, "/usr/lib/closure-os")
+        for p in ("/usr/lib/closure-os", str(Path(__file__).resolve().parent.parent)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
         try:
             from compat.closure_proton_runner import save_prefix_config
 
@@ -656,53 +662,58 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tabs.append_page(tab4, Gtk.Label(label=TABS[3][1]))
 
     # =========================================================================
-    # TAB 5: Aplikasi & Paket (App Store + Search + Streaming Progress)
+    # TAB 5: Aplikasi & Paket Arch Linux (pacman GUI + Streaming Output)
     # =========================================================================
     tab5 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
     pkg_console_buf = Gtk.TextBuffer()
 
     top_pkg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     pkg_entry = Gtk.Entry()
-    pkg_entry.set_placeholder_text("Cari atau masukkan nama paket Debian (mis. git, vlc, docker.io)...")
+    pkg_entry.set_placeholder_text("Cari atau masukkan nama paket Arch (mis. git, vlc, docker, libreoffice-fresh)...")
     top_pkg.pack_start(pkg_entry, True, True, 0)
 
-    def run_apt_action(verb: str, pkg_name: str = "") -> None:
-        if verb in ("install", "remove"):
+    def run_pacman_action(verb: str, pkg_name: str = "") -> None:
+        if verb == "install":
             if not validate_package_name(pkg_name):
-                set_status(f"Nama paket tidak valid: '{pkg_name}'.")
+                set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
                 return
-            argv = ["pkexec", "apt-get", verb, "-y", "--no-install-recommends", pkg_name]
+            argv = ["pkexec", "/usr/bin/pacman", "-S", "--noconfirm", "--needed", pkg_name]
+        elif verb == "remove":
+            if not validate_package_name(pkg_name):
+                set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
+                return
+            argv = ["pkexec", "/usr/bin/pacman", "-Rns", "--noconfirm", pkg_name]
         elif verb == "search":
             q = pkg_name.strip()
             if not q:
                 return
-            argv = ["apt-cache", "search", q]
+            argv = ["pacman", "-Ss", q]
         elif verb == "update_os":
-            argv = ["pkexec", "bash", "-c", "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y"]
+            argv = ["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm"]
         else:
             return
         append_console(pkg_console_buf, f"$ {' '.join(argv)}")
-        set_status(f"Menjalankan {verb} {pkg_name}...")
+        set_status(f"pacman {verb} {pkg_name}...")
         run_async_argv(
             argv,
             lambda line: append_console(pkg_console_buf, line),
-            lambda rc: set_status(f"Selesai {verb} {pkg_name} (rc={rc})"),
+            lambda rc: set_status(f"Selesai pacman {verb} {pkg_name} (rc={rc})"),
         )
 
     for lbl, verb in (("Cari", "search"), ("Pasang", "install"), ("Hapus", "remove")):
         b = Gtk.Button(label=lbl)
-        b.connect("clicked", lambda _w, v=verb: run_apt_action(v, pkg_entry.get_text().strip()))
+        b.connect("clicked", lambda _w, v=verb: run_pacman_action(v, pkg_entry.get_text().strip()))
         top_pkg.pack_start(b, False, False, 0)
-    btn_upd_os = Gtk.Button(label="Update OS (Terpisah dari Proton)")
-    btn_upd_os.connect("clicked", lambda *_: run_apt_action("update_os"))
+    btn_upd_os = Gtk.Button(label="Update OS pacman -Syu (Terpisah dari Proton)")
+    btn_upd_os.connect("clicked", lambda *_: run_pacman_action("update_os"))
     top_pkg.pack_start(btn_upd_os, False, False, 0)
     tab5.pack_start(top_pkg, False, False, 0)
 
     cat_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
     for idx, (title, pkg, tip) in enumerate(CURATED_APP_CATALOG):
         b = Gtk.Button(label=f"+ {title}")
-        b.set_tooltip_text(f"{tip} (paket: {pkg})")
-        b.connect("clicked", lambda _w, p=pkg: run_apt_action("install", p))
+        b.set_tooltip_text(f"{tip} (paket Arch: {pkg})")
+        b.connect("clicked", lambda _w, p=pkg: run_pacman_action("install", p))
         cat_grid.attach(b, idx % 2, idx // 2, 1, 1)
     tab5.pack_start(cat_grid, False, False, 4)
 
@@ -719,7 +730,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     # =========================================================================
     tab6 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
 
-    disk_store = Gtk.ListStore(str, str, str, str, str)  # Dev, Size, FS, Mount, Type
+    disk_store = Gtk.ListStore(str, str, str, str, str)
     disk_view = Gtk.TreeView(model=disk_store)
     for i, col_title in enumerate(("Device", "Ukuran", "FS", "Mountpoint", "Tipe")):
         disk_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
@@ -830,7 +841,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     for label, payload in (
         ("Heal Cache OS/App", {"cmd": "heal", "fault_type": "cache", "target": "core"}),
         ("Verifikasi Core SHA-256", {"cmd": "verify_integrity"}),
-        ("Verifikasi Paket (dpkg)", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
+        ("Verifikasi Paket (pacman -Qkk)", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
         ("Pulihkan TopBar/Dock UI", {"cmd": "heal", "fault_type": "ui", "target": "closure_dock.py"}),
     ):
         b = Gtk.Button(label=label)
@@ -854,7 +865,12 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             group_lbl.set_text("Penggunaan RAM per Grup Aplikasi:\n" + "\n".join(lines))
 
         try:
-            p_out = subprocess.check_output(["closure-proton", "--probe"], text=True, timeout=3)
+            probe_cmd = (
+                ["closure-proton", "--probe"]
+                if shutil.which("closure-proton")
+                else [sys.executable, str(Path(__file__).resolve().parent / "closure_proton_runner.py"), "--probe"]
+            )
+            p_out = subprocess.check_output(probe_cmd, text=True, timeout=2)
             p_data = json.loads(p_out)
             proton_info_lbl.set_text(
                 f"Engine: {p_data.get('runtime_engine')} ({p_data.get('runtime_source')})\n"
@@ -891,7 +907,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Closure OS One-Stop Control Hub (7-Tab Zero-Terminal GUI)")
+    parser = argparse.ArgumentParser(description="Closure OS One-Stop Control Hub (7-Tab Arch Minimal GUI)")
     parser.add_argument("--tab", choices=[k for k, _ in TABS], default="monitor", help="Open directly on a specific tab")
     parser.add_argument("--gaming-mode", choices=("on", "off"), default=None, help="Toggle Gaming Mode via Cardinal CLI")
     parser.add_argument("--list-tabs", action="store_true", help="Print available GUI tabs & catalog metadata as JSON")

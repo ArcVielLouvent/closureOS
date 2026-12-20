@@ -1,4 +1,4 @@
-"""Declarative Policy Guardrail & JSONL Audit Logger for Closure OS Tool Calling."""
+"""Declarative Policy Guardrail & JSONL Audit Logger for Closure OS MCP Tool Calling (Arch Minimal)."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ DEFAULT_POLICY_PATH = Path(os.environ.get("CLOSURE_AGENT_POLICY", "/etc/closure-
 
 # Blocks shell separators, subshells, redirections, and newline injection
 SHELL_META_RE = re.compile(r"[;&|`$<>\n\r]")
-DEBIAN_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
+ARCH_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9@._+-]*$")
 
 FALLBACK_POLICY: Dict[str, Any] = {
-    "version": "2.1.0",
+    "version": "2.2.0",
     "mode": "enforce",
     "audit_log": "/var/log/closure-agentd-audit.jsonl",
     "bind_loopback_only": True,
@@ -64,7 +64,6 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "tlp.service",
         "bluetooth.service",
         "lightdm.service",
-        "ssh.service",
         "sshd.service",
         "nftables.service",
         "fail2ban.service",
@@ -97,7 +96,7 @@ class PolicyDecision:
 
 
 class PolicyGuardrail:
-    """Enforces strict allowlist, unsaved-data editor protection, and audit logging on every tool call."""
+    """Enforces strict allowlist, unsaved-data editor protection, and audit logging on every MCP tool call."""
 
     def __init__(self, policy_path: Optional[Path] = None, audit_log: Optional[Path] = None) -> None:
         self.policy_path = policy_path or DEFAULT_POLICY_PATH
@@ -149,8 +148,8 @@ class PolicyGuardrail:
                 return PolicyDecision(False, "DENY_INVALID_FAULT_TYPE", f"Heal fault_type '{ft}' is not allowed.")
             if SHELL_META_RE.search(target):
                 return PolicyDecision(False, "DENY_SHELL_INJECTION", f"Rejected shell metacharacter in target '{target}'.")
-            if ft == "package" and target not in ("verify", "all") and not DEBIAN_PKG_RE.match(target):
-                return PolicyDecision(False, "DENY_INVALID_PACKAGE_NAME", f"Invalid Debian package name '{target}'.")
+            if ft == "package" and target not in ("verify", "all") and not ARCH_PKG_RE.match(target):
+                return PolicyDecision(False, "DENY_INVALID_PACKAGE_NAME", f"Invalid Arch package name '{target}'.")
             if ft == "app":
                 base_app = Path(target.strip()).name.lower()
                 if base_app in self.policy.get("unsaved_data_protected_apps", []):
