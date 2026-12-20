@@ -23,6 +23,33 @@ read_power_watts() {
     fi
 }
 
+sample_once() {
+    local start_ts="$1"
+    local prev_idle="$2"
+    local prev_total="$3"
+    local csv="$4"
+
+    local now_ts elapsed iso_ts u2 n2 s2 i2 w2 q2 sq2 idle total dt di cpu_pct ram_total ram_used ram_pct disk_used disk_avail disk_pct pwr_w
+    now_ts="$(date +%s)"
+    elapsed=$((now_ts - start_ts))
+    iso_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    read -r _ u2 n2 s2 i2 w2 q2 sq2 _ < /proc/stat
+    idle=$((i2 + w2))
+    total=$((u2 + n2 + s2 + i2 + w2 + q2 + sq2))
+    dt=$((total - prev_total))
+    di=$((idle - prev_idle))
+    [[ "${dt}" -le 0 ]] && dt=1
+    cpu_pct="$(awk -v dt="$dt" -v di="$di" 'BEGIN { printf "%.2f", 100.0 * (1.0 - di / dt) }')"
+
+    read -r ram_total ram_used ram_pct < <(free -m | awk '/^Mem:/ { printf "%d %d %.2f", $2, $3, ($3/$2)*100.0 }')
+    read -r disk_used disk_avail disk_pct < <(df -BG / | awk 'NR==2 { gsub(/G/,"",$3); gsub(/G/,"",$4); gsub(/%/,"",$5); printf "%s %s %s", $3, $4, $5 }')
+    pwr_w="$(read_power_watts "${cpu_pct}")"
+
+    echo "${iso_ts},${elapsed},${JOB_NAME},${cpu_pct},${ram_used},${ram_total},${ram_pct},${disk_used},${disk_avail},${disk_pct},${pwr_w}" >> "${csv}"
+    echo "${idle} ${total}"
+}
+
 case "${ACTION}" in
     start)
         mkdir -p "${OUT_DIR}"
@@ -35,27 +62,13 @@ case "${ACTION}" in
             PREV_IDLE=$((i1 + w1))
             PREV_TOTAL=$((u1 + n1 + s1 + i1 + w1 + q1 + sq1))
 
+            # Immediate baseline sample so even fast CI jobs produce valid start->end deltas
+            sleep 0.5
+            read -r PREV_IDLE PREV_TOTAL < <(sample_once "${START_TS}" "${PREV_IDLE}" "${PREV_TOTAL}" "${CSV}")
+
             while true; do
                 sleep 2
-                NOW_TS="$(date +%s)"
-                ELAPSED=$((NOW_TS - START_TS))
-                ISO_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
-                read -r _ u2 n2 s2 i2 w2 q2 sq2 _ < /proc/stat
-                IDLE=$((i2 + w2))
-                TOTAL=$((u2 + n2 + s2 + i2 + w2 + q2 + sq2))
-                DT=$((TOTAL - PREV_TOTAL))
-                DI=$((IDLE - PREV_IDLE))
-                [[ "${DT}" -le 0 ]] && DT=1
-                CPU_PCT="$(awk -v dt="$DT" -v di="$DI" 'BEGIN { printf "%.2f", 100.0 * (1.0 - di / dt) }')"
-                PREV_IDLE="${IDLE}"
-                PREV_TOTAL="${TOTAL}"
-
-                read -r RAM_TOTAL RAM_USED RAM_PCT < <(free -m | awk '/^Mem:/ { printf "%d %d %.2f", $2, $3, ($3/$2)*100.0 }')
-                read -r DISK_USED DISK_AVAIL DISK_PCT < <(df -BG / | awk 'NR==2 { gsub(/G/,"",$3); gsub(/G/,"",$4); gsub(/%/,"",$5); printf "%s %s %s", $3, $4, $5 }')
-                PWR_W="$(read_power_watts "${CPU_PCT}")"
-
-                echo "${ISO_TS},${ELAPSED},${JOB_NAME},${CPU_PCT},${RAM_USED},${RAM_TOTAL},${RAM_PCT},${DISK_USED},${DISK_AVAIL},${DISK_PCT},${PWR_W}" >> "${CSV}"
+                read -r PREV_IDLE PREV_TOTAL < <(sample_once "${START_TS}" "${PREV_IDLE}" "${PREV_TOTAL}" "${CSV}")
             done
         ) >/dev/null 2>&1 &
         echo $! > "${PID_FILE}"
