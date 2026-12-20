@@ -1,0 +1,26 @@
+[Unit]
+Description=Closure OS — MCP & Tool-Calling Automation Daemon (Policy-Guarded)
+Documentation=https://github.com/ArcVielLouvent/closureOS
+After=local-fs.target network.target cardinal-sao.service
+Wants=cardinal-sao.service
+
+[Service]
+Type=simple
+Slice=system.slice
+ExecStart=/usr/bin/python3 -m automation.mcp_server --transport daemon --socket /run/closure-agentd/mcp.sock --port 7878
+Environment=PYTHONPATH=/usr/lib/closure-os
+Environment=PYTHONUNBUFFERED=1
+Environment=CLOSURE_AGENT_POLICY=/etc/closure-os/agent-policy.json
+Restart=always
+RestartSec=3s
+RuntimeDirectory=closure-agentd
+RuntimeDirectoryMode=0755
+MemoryLow=16M
+MemoryHigh=96M
+MemoryMax=160M
+CPUWeight=100
+NoNewPrivileges=false
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

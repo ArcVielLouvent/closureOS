@@ -1,0 +1,74 @@
+{
+  "version": "1.0.0",
+  "mode": "enforce",
+  "audit_log": "/var/log/closure-agentd-audit.jsonl",
+  "bind_loopback_only": true,
+  "max_output_bytes": 32768,
+  "command_timeout_sec": 20,
+  "allowed_tools": [
+    "system.telemetry",
+    "cardinal.status",
+    "cardinal.verify_integrity",
+    "cardinal.heal_core",
+    "service.control",
+    "mode.get",
+    "mode.switch",
+    "exec.safe_command",
+    "ui.automate",
+    "wine.probe",
+    "server.network_status"
+  ],
+  "allowed_commands": [
+    "uname",
+    "uptime",
+    "free",
+    "df",
+    "lsblk",
+    "ip",
+    "ss",
+    "ps",
+    "systemctl",
+    "journalctl",
+    "nmcli",
+    "tlp-stat",
+    "nft",
+    "sshd"
+  ],
+  "allowed_service_units": [
+    "cardinal-sao.service",
+    "closure-agentd.service",
+    "NetworkManager.service",
+    "tlp.service",
+    "bluetooth.service",
+    "lightdm.service",
+    "ssh.service",
+    "sshd.service",
+    "nftables.service",
+    "fail2ban.service"
+  ],
+  "allowed_service_actions": [
+    "status",
+    "is-active",
+    "start",
+    "stop",
+    "restart",
+    "reload"
+  ],
+  "forbidden_path_prefixes": [
+    "/etc/shadow",
+    "/etc/gshadow",
+    "/etc/sudoers",
+    "/boot",
+    "/root/.ssh"
+  ],
+  "forbidden_tokens": [
+    "rm -rf",
+    "mkfs",
+    "dd if=",
+    ":(){",
+    "chmod 777 /",
+    "curl|",
+    "wget|"
+  ],
+  "wine_proton_write_forbidden": true
+}
