@@ -11,14 +11,13 @@ Validates:
 from __future__ import annotations
 
 import asyncio
-import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from cardinal.config import CardinalConfig, WINE_PROTON_NO_AUTO_RECOVERY, is_wine_proton_target
@@ -46,7 +45,6 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
         auth = bg_dir / "auth-geometric-red.png"
         self.assertTrue(desk.exists())
         self.assertTrue(auth.exists())
-        # Must be distinct visual assets
         self.assertNotEqual(desk.read_bytes(), auth.read_bytes())
 
     def test_six_boot_stages_and_plymouth_script(self) -> None:
