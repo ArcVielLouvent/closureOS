@@ -1,0 +1,71 @@
+# Closure OS — GRUB theme "PRTS-Crimson"
+# The .pf2 fonts are built with grub-mkfont from DejaVu Sans Mono (see README.md).
+desktop-image: "background.png"
+desktop-color: "#000000"
+title-text: ""
+terminal-font: "DejaVu Sans Mono Regular 14"
+terminal-box: "select_c.png"
+
++ label {
+    left = 8%
+    top = 10%
+    width = 60%
+    height = 40
+    text = "CLOSURE OS"
+    font = "DejaVu Sans Mono Bold 22"
+    color = "#ffffff"
+    align = "left"
+}
+
++ label {
+    left = 8%
+    top = 17%
+    width = 60%
+    height = 24
+    text = "PRTS-CRIMSON // ARCH MINIMAL WORKSTATION"
+    font = "DejaVu Sans Mono Regular 14"
+    color = "#e60026"
+    align = "left"
+}
+
++ boot_menu {
+    left = 8%
+    top = 28%
+    width = 52%
+    height = 48%
+    item_font = "DejaVu Sans Mono Regular 16"
+    selected_item_font = "DejaVu Sans Mono Regular 16"
+    item_color = "#a0a0a0"
+    selected_item_color = "#ffffff"
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    item_height = 34
+    item_padding = 10
+    item_spacing = 8
+    scrollbar = false
+    selected_item_pixmap_style = "select_*.png"
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 8%
+    top = 82%
+    width = 52%
+    height = 4
+    show_text = false
+    bg_color = "#34343a"
+    fg_color = "#e60026"
+    border_color = "#34343a"
+}
+
++ label {
+    left = 8%
+    top = 86%
+    width = 80%
+    height = 24
+    text = "[ ENTER ] boot   [ E ] edit   [ C ] console"
+    font = "DejaVu Sans Mono Regular 14"
+    color = "#a0a0a0"
+    align = "left"
+}

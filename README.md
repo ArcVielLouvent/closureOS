@@ -1,46 +1,65 @@
 # Closure OS
 
-**Closure OS** adalah sistem operasi **Dual-Profile (Workstation Desktop + Headless Server OS)** berbasis **Arch Linux Minimal (`linux-zen` 6.14+ & `[multilib]`)** yang dirancang ringan dan stabil untuk perangkat keras terbatas (**Lenovo IdeaPad 330-14AST**: AMD A4-9125 Dual-Core, 8 GB DDR4, Radeon R3 / Mesa RADV Vulkan, 256 GB SSD), memadukan estetika *Pitch Black & Deep Crimson Red*, **7-Tab Zero-Terminal Admin GUI** (dengan **Terminal Alacritty / `wheel` sebagai akses admin tertinggi tanpa pembatasan**), subsistem **Proton terintegrasi langsung ke OS dengan pembaruan independen**, pengawas **Cardinal SAO Full-Spectrum Self-Healing**, daemon otomasi **MCP / Tool Calling (`closure-agentd`)**, serta alur boot **6 Tahap + 1 Autentikasi → Desktop UI**.
+**Closure OS** is a dual-profile (**Workstation Desktop + Headless Server**) operating system built on **Arch Linux Minimal** (`linux-zen` 6.14+, `[multilib]`), designed to stay light and stable on limited hardware (**Lenovo IdeaPad 330-14AST**: AMD A4-9125 dual-core, 8 GB DDR4, Radeon R3 / Mesa RADV Vulkan, SATA SSD). It combines a *pitch black and deep crimson* **PRTS-Crimson** identity on **labwc + Quickshell (Wayland)**, a 7-tab zero-terminal admin GUI (with unrestricted `Alacritty` / `wheel` access), OS-level Proton with independent updates, the **Cardinal SAO** supervisor, the `closure-agentd` MCP daemon, and a five-phase boot flow: **Init → Loading → Reveal → Authentication → Desktop UI**.
 
----
+## Core architecture
 
-## Arsitektur Inti
-
-| Lapisan | Komponen Utama | Spesifikasi |
+| Layer | Main components | Notes |
 |---|---|---|
-| **Lapisan 1: Kernel & Fondasi Arch Minimal** | **Arch Linux Minimal** (`[core]`, `[extra]`, `[multilib]`), **`linux-zen`** 6.14+, `amd-ucode`, `ntsync`, `cgroups v2`, PSI, **`zram-generator`** (`zstd` 100%) + 6 GB swapfile, `tcp_bbr`, `binfmt_misc`, `udisks2`/`gvfs`, `archiso` (`mkarchiso` + `mkinitcpio`) | Bebas bloatware (tanpa Snapd/AUR build dependency/telemetri), USB auto-mount, dual-tuning Desktop 8 GB RAM (`vm.swappiness=120`) & Server OS (`vm.swappiness=10`) |
-| **Lapisan 2: Subsistem Proton Terintegrasi OS (Update Terpisah)** | **`binfmt_misc` (`MZ` PE handler)** + MIME `.exe`/`.msi` + `/var/lib/closure-os/proton/active` + **`closure-proton-update`** (timer mingguan + atomic slot & rollback) + `mesa`/`vulkan-radeon`/`lib32-vulkan-radeon`/`wine` | Proton menyatu sebagai subsistem OS (`.exe` jalan langsung di prefix terisolasi `STEAM_COMPAT_DATA_PATH/pfx` dengan DXVK/VKD3D-Proton/NTSYNC), namun **pembaruan Proton sepenuhnya terpisah dari pembaruan OS (`pacman -Syu`)** |
-| **Lapisan 3: Cardinal SAO (Full-Spectrum Self-Healing)** | `cardinal-sao.service`, PSI, `cgroups v2` (`cgroup.freeze` Gaming Mode), SHA-256 integrity, **`pacman -Qkk` / `pacman -Dk` & pembersih `db.lck` aman**, `dunst` visual alerts | Mengawasi & memulihkan **seluruh isi OS**: unit & file inti OS, paket Arch (`pacman`), service Server Mode (`sshd.service`, `nftables`, `fail2ban`), widget Desktop UI, aplikasi Linux natif (dengan **unsaved-data whitelist** untuk VS Code/vim/LibreOffice), dan **prefix Proton secara terisolasi** |
-| **Lapisan 4: UI, Zero-Terminal GUI & Admin Terminal** | Plymouth 6-stage + Stage 7 Auth Greeter (**native `libpam.so.0` ctypes**, Python 3.13+ safe), i3 tiling WM, **Top Bar Workspace `0–4`**, Left Crimson Dock, Top-Right HUD, **4-Category Rofi (`>_`)**, **7-Tab One-Stop Control Hub (`pacman` + tombol Admin Terminal)**, **GTK3 Graphical SSD Installer**, **`polkit-gnome`**, `blueman`, `pavucontrol`, `arandr`, `nm-connection-editor`, `brightnessctl`, Dunst, Closure (Act I–III) & Oktordus | Semua tugas harian dikendalikan lewat GUI grafis, sementara **Terminal (`Alacritty` / `wheel` `sudo`) tetap menjadi akses admin mahakuasa tanpa pembatasan**; dilengkapi **9-Profile Chrome Memory Saver** otomatis |
-| **Lapisan 5: MCP & Tool Calling (`closure-agentd`)** | MCP `2024-11-05` JSON-RPC 2.0 (`stdio`, UNIX socket `/run/closure-agentd/mcp.sock`, loopback `127.0.0.1:7878`) | Tool standar ber-JSON Schema (`cardinal.heal`, `cardinal.gaming_mode`, `proton.probe`, `proton.update_status`, `mode.switch`, dll.), `PolicyGuardrail` v2.2.0 (hanya mengikat AI/MCP, bukan terminal admin) & audit JSONL |
-| **Lapisan 6: Dual-Profile Server OS (`closure-mode`)** | Switcher `closure-mode desktop|server`, `multi-user.target`, TCP BBR + `fq`, `vm.swappiness=10`, OpenSSH hardened (`sshd.service`, `AllowGroups sshusers wheel`), `nftables` default-deny + `closure-firewall-helper` (memblokir eksposur port 7878), `tlp-server.conf` | Mematikan GUI/Bluetooth di mode server, NIC/USB 24/7 tanpa sleep, firewall & SSH key-only siap produksi |
+| 1. Kernel and foundation | Arch Linux Minimal, `linux-zen`, `amd-ucode`, `ntsync`, cgroups v2, PSI, `zram-generator` (zstd) + 6 GB swapfile, `tcp_bbr`, `binfmt_misc`, archiso | No Snapd, no telemetry, separate desktop and server memory tuning |
+| 2. Proton subsystem | `binfmt_misc` PE handler, `.exe`/`.msi` MIME, `closure-proton-update` (atomic slots and rollback), Mesa RADV, Wine | Isolated prefixes; Proton updates are separate from `pacman -Syu` |
+| 3. Cardinal SAO | `cardinal-sao.service`, PSI, cgroups v2 freeze (Gaming Mode), SHA-256 integrity, `pacman -Qkk`, dunst notifications | Recovers core OS units, files, packages, desktop UI and Linux apps (unsaved-data whitelist). **Wine/Proton is never recovered or reset**, only contained |
+| 4. PRTS-Crimson UI | GRUB theme, Plymouth, SDDM (Qt6), labwc (10 px gap, edge snapping), Quickshell (dock, HUD, workspaces 0-4, Closure companion, `>_` launcher), swaybg, swaylock, Control Hub, GTK3 installer, 9-profile Chrome | Daily tasks are GUI-driven |
+| 5. MCP and tool calling | MCP `2024-11-05` JSON-RPC 2.0 over stdio, UNIX socket and loopback `127.0.0.1:7878` | Policy guardrail and JSONL audit (applies to AI/MCP only) |
+| 6. Server profile | `closure-mode desktop|server`, BBR + fq, hardened OpenSSH, default-deny nftables | GUI and Bluetooth off in server mode |
 
----
-
-## Penggunaan Cepat
+## Quick start
 
 ```bash
-# 1. Jalankan .exe langsung (otomatis ditangani binfmt_misc Proton) atau via CLI:
+# Run a Windows program
 ./MyWindowsApp.exe
 closure-proton --prefix app-a /path/to/MyWindowsApp.exe
 
-# 2. Pembaruan Proton independen (tidak menyentuh paket pacman OS) & rollback instan:
+# Proton updates and rollback
 closure-proton-update status
-closure-proton-update check
 sudo closure-proton-update update
 sudo closure-proton-update rollback
 
-# 3. Buka 7-Tab Control Hub (pacman GUI + Admin Terminal) atau Graphical SSD Installer:
+# Control Hub and graphical installer
 python3 /usr/lib/closure-os/compat/closure_app_hub.py
 closure-installer-gui
 
-# 4. Switch Desktop Workstation <-> Headless Server OS Mode:
+# Desktop <-> server
 sudo closure-mode server --json
 sudo closure-mode desktop --json
 
-# 5. Bangun Hybrid BIOS + UEFI ArchISO (otomatis memakai container archlinux:latest jika dijalankan di Ubuntu CI):
+# Build and test the ISO (uses an archlinux:latest container on Ubuntu CI)
 sudo ./build/build-iso.sh
+scripts/test-vm.sh
 
-# 6. Hubungkan AI Agent lokal via MCP stdio:
+# Install
+sudo install-closure-os /dev/sdX                                    # full disk
+sudo install-closure-os --mode partition --efi /dev/sda1 /dev/sda5  # one partition (dual boot)
+
+# Local AI agent over MCP stdio
 closure-mcp
 ```
+
+## Repository layout
+
+```
+assets/        wallpapers, sprites (Act I-III), icons, plymouth, source sheet and design references
+themes/        grub-, plymouth-, sddm-, labwc-prts-crimson
+shell/         Quickshell (/etc/xdg/quickshell/prts): shell.qml, Theme.qml, modules/, scripts/
+installer/     install-closure-os.sh (full disk and partition only)
+archiso/       profiledef.sh, packages.x86_64, grub/, syslinux/, airootfs/ (overlay)
+scripts/       prepare-assets.py, test-vm.sh
+src/, config/  Cardinal SAO, MCP, server mode, Proton, Control Hub, system configuration
+```
+
+Regenerate assets (needs `python-pillow`, `python-numpy`, optionally `python-scipy`): `python3 scripts/prepare-assets.py --all`.
+
+## Keyboard shortcuts
+
+`Super+Return` terminal · `Super+Space` command palette · `Super+0..4` workspace · `Super+Shift+0..4` move window ·
+`Super+arrows` snap · `Super+Q` close · `Super+L` lock · `Super+Esc` power menu. Live ISO login: user `closure`, password `closure`.

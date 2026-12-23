@@ -63,7 +63,11 @@ log "Running build-time Python & Bash syntax validation gate..."
 python3 -m compileall -q "${REPO_ROOT}/src" "${REPO_ROOT}/scripts" "${REPO_ROOT}/tests"
 bash -n \
     "${REPO_ROOT}/build/build-iso.sh" \
-    "${REPO_ROOT}/build/install-closure-os.sh" \
+    "${REPO_ROOT}/installer/install-closure-os.sh" \
+    "${REPO_ROOT}/scripts/test-vm.sh" \
+    "${REPO_ROOT}/shell/scripts/sysinfo.sh" \
+    "${REPO_ROOT}/shell/scripts/closure-ws" \
+    "${REPO_ROOT}/themes/labwc-prts-crimson/autostart" \
     "${REPO_ROOT}/src/system/firstboot_init.sh" \
     "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" \
     "${REPO_ROOT}/src/compat/proton_binfmt_exec.sh" \
@@ -71,8 +75,26 @@ bash -n \
     "${REPO_ROOT}/src/server/closure_firewall_helper.sh" \
     "${REPO_ROOT}/scripts/telemetry_monitor.sh"
 
-log "Generating deterministic Closure OS 4-group assets & official logo icons..."
-python3 "${REPO_ROOT}/scripts/generate_assets.py"
+log "Verifying committed PRTS-Crimson assets (regenerate with: python3 scripts/prepare-assets.py --all)..."
+for required in \
+    assets/wallpapers/prts-wireframe-red.png \
+    assets/wallpapers/prts-wireframe-red-1366x768.png \
+    assets/wallpapers/prts-obsidian-emblem.png \
+    assets/sprites/act1_launch.png \
+    assets/sprites/act2_victoria.png \
+    assets/sprites/act3_prts.png \
+    assets/icons/closure-emblem.svg \
+    assets/plymouth/emblem.png \
+    assets/plymouth/reveal-spoke-0.png \
+    archiso/profiledef.sh \
+    archiso/packages.x86_64 \
+    themes/grub-prts-crimson/theme.txt \
+    themes/plymouth-prts-crimson/prts-crimson.script \
+    themes/sddm-prts-crimson/Main.qml \
+    themes/labwc-prts-crimson/rc.xml \
+    shell/shell.qml; do
+    [[ -e "${REPO_ROOT}/${required}" ]] || { echo "Error: missing required file ${required}" >&2; exit 1; }
+done
 
 PROFILE_DIR="${WORK_DIR}/profile"
 MKARCHISO_WORK="${WORK_DIR}/mkarchiso"
@@ -121,7 +143,7 @@ done
 # Disable CheckSpace in build-time profile pacman.conf only (Docker overlay2 safe)
 cp "${REPO_ROOT}/build/pacman.conf" "${PROFILE_DIR}/pacman.conf"
 sed -i '/^CheckSpace/d' "${PROFILE_DIR}/pacman.conf"
-grep -vE '^\s*(#|$)' "${REPO_ROOT}/build/packages.list" > "${PROFILE_DIR}/packages.x86_64"
+grep -vE '^\s*(#|$)' "${REPO_ROOT}/archiso/packages.x86_64" > "${PROFILE_DIR}/packages.x86_64"
 
 log "Populating ArchISO airootfs with Closure OS branding, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server Mode..."
 
@@ -138,68 +160,54 @@ EOF
 echo "en_US.UTF-8 UTF-8" > "${AIROOTFS}/etc/locale.gen"
 echo "LANG=en_US.UTF-8" > "${AIROOTFS}/etc/locale.conf"
 
-# 2. Assets & Official Logo (Taskbar + System-wide hicolor icons)
-mkdir -p "${AIROOTFS}/usr/share/closure-os"/{icons,bg,characters,plymouth}
-cp -a "${REPO_ROOT}/build/generated_assets/icons/"* "${AIROOTFS}/usr/share/closure-os/icons/"
-cp -a "${REPO_ROOT}/assets/logo/"*.svg "${AIROOTFS}/usr/share/closure-os/icons/"
-cp -a "${REPO_ROOT}/build/generated_assets/bg/"* "${AIROOTFS}/usr/share/closure-os/bg/"
-cp -a "${REPO_ROOT}/build/generated_assets/characters/"* "${AIROOTFS}/usr/share/closure-os/characters/"
-cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"* "${AIROOTFS}/usr/share/closure-os/plymouth/"
+# 2. Static overlay from archiso/airootfs (plymouth, mkinitcpio, SDDM conf, display-manager symlink)
+cp -a "${REPO_ROOT}/archiso/airootfs/." "${AIROOTFS}/"
 
-for sz in 16 24 32 48 64 128 256 512; do
+# 3. PRTS-Crimson assets and themes (wallpapers, Closure sprites, icons, Plymouth, SDDM, labwc, Quickshell)
+SHARE="${AIROOTFS}/usr/share/closure-os"
+mkdir -p "${SHARE}"/{wallpapers,sprites,icons}
+cp -a "${REPO_ROOT}/assets/wallpapers/"*.png "${SHARE}/wallpapers/"
+cp -a "${REPO_ROOT}/assets/sprites/"*.png "${SHARE}/sprites/"
+cp -a "${REPO_ROOT}/assets/icons/"* "${SHARE}/icons/"
+for sz in 48 128 256; do
     mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps"
-    cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-${sz}.png" \
-       "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps/closure-os.png"
+    cp "${REPO_ROOT}/assets/icons/closure-emblem-${sz}.png" "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps/closure-os.png"
 done
 mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps"
-cp "${REPO_ROOT}/assets/logo/closure-logo.svg" "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
+cp "${REPO_ROOT}/assets/icons/closure-emblem.svg" "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
 
-# 3. Plymouth 6-Stage Boot Theme & mkinitcpio Hooks (linux-zen)
-PLY_DEST="${AIROOTFS}/usr/share/plymouth/themes/closure-boot"
-mkdir -p "${PLY_DEST}" "${AIROOTFS}/etc/plymouth" "${AIROOTFS}/etc/mkinitcpio.conf.d" "${AIROOTFS}/etc/mkinitcpio.d"
-cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.plymouth" "${PLY_DEST}/"
-cp "${REPO_ROOT}/plymouth/closure-boot/closure-boot.script" "${PLY_DEST}/"
-cp -a "${REPO_ROOT}/build/generated_assets/plymouth/"*.png "${PLY_DEST}/"
-cp "${REPO_ROOT}/build/generated_assets/icons/closure-logo-64.png" "${PLY_DEST}/closure-logo-64.png"
+# Plymouth PRTS-Crimson (Init -> Emblem/Loading -> Reveal)
+PLY_DEST="${AIROOTFS}/usr/share/plymouth/themes/prts-crimson"
+mkdir -p "${PLY_DEST}"
+cp "${REPO_ROOT}/themes/plymouth-prts-crimson/"* "${PLY_DEST}/"
+cp -a "${REPO_ROOT}/assets/plymouth/"*.png "${PLY_DEST}/"
 
-cat > "${AIROOTFS}/etc/plymouth/plymouthd.conf" <<'EOF'
-[Daemon]
-Theme=closure-boot
-ShowDelay=0
-DeviceTimeout=8
-EOF
+# GRUB theme for installed systems (the installer copies it to /boot/grub/themes/prts-crimson)
+mkdir -p "${AIROOTFS}/usr/share/grub/themes/prts-crimson"
+cp "${REPO_ROOT}/themes/grub-prts-crimson/"* "${AIROOTFS}/usr/share/grub/themes/prts-crimson/"
 
-# Live ArchISO mkinitcpio hook override & linux-zen preset
-cat > "${AIROOTFS}/etc/mkinitcpio.conf.d/archiso.conf" <<'EOF'
-HOOKS=(base udev plymouth microcode modconf kms memdisk archiso archiso_loop_mnt block filesystems keyboard)
-COMPRESSION="zstd"
-COMPRESSION_OPTIONS=(-c -T0 --auto-threads=logical --long -19)
-EOF
+# SDDM PRTS-Crimson (phase 4, authentication)
+SDDM_DEST="${AIROOTFS}/usr/share/sddm/themes/prts-crimson"
+mkdir -p "${SDDM_DEST}"
+cp "${REPO_ROOT}/themes/sddm-prts-crimson/"* "${SDDM_DEST}/"
+cp "${REPO_ROOT}/assets/wallpapers/prts-wireframe-red.png" "${SDDM_DEST}/background.png"
+cp "${REPO_ROOT}/assets/sprites/act3_prts.png" "${SDDM_DEST}/sprite.png"
+cp "${REPO_ROOT}/assets/icons/closure-emblem-256.png" "${SDDM_DEST}/emblem.png"
 
-cat > "${AIROOTFS}/etc/mkinitcpio.d/linux-zen.preset" <<'EOF'
-PRESETS=('archiso')
-ALL_kver='/boot/vmlinuz-linux-zen'
-archiso_config='/etc/mkinitcpio.conf.d/archiso.conf'
-archiso_image="/boot/initramfs-linux-zen.img"
-EOF
+# labwc (compositor) + theme + lock screen, and Quickshell (Dock/HUD/Companion/Launcher)
+LABWC_SRC="${REPO_ROOT}/themes/labwc-prts-crimson"
+mkdir -p "${AIROOTFS}/etc/xdg/labwc" "${AIROOTFS}/usr/share/themes/prts-crimson/labwc" "${AIROOTFS}/etc/closure-os/labwc"
+cp "${LABWC_SRC}/rc.xml" "${LABWC_SRC}/menu.xml" "${LABWC_SRC}/environment" "${LABWC_SRC}/autostart" "${AIROOTFS}/etc/xdg/labwc/"
+cp "${LABWC_SRC}/themerc" "${AIROOTFS}/usr/share/themes/prts-crimson/labwc/themerc"
+cp "${LABWC_SRC}/swaylock.conf" "${AIROOTFS}/etc/closure-os/labwc/swaylock.conf"
+mkdir -p "${AIROOTFS}/etc/xdg/quickshell/prts"
+cp -a "${REPO_ROOT}/shell/." "${AIROOTFS}/etc/xdg/quickshell/prts/"
+rm -f "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/closure-ws"
+mkdir -p "${AIROOTFS}/usr/local/bin"
+cp "${REPO_ROOT}/shell/scripts/closure-ws" "${AIROOTFS}/usr/local/bin/closure-ws"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-ws" "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/sysinfo.sh" "${AIROOTFS}/etc/xdg/labwc/autostart"
 
-# Installed SSD persistent mkinitcpio.conf & linux-zen preset templates (used by install-closure-os)
-mkdir -p "${AIROOTFS}/etc/closure-os"
-cat > "${AIROOTFS}/etc/closure-os/mkinitcpio-installed.conf" <<'EOF'
-MODULES=()
-BINARIES=()
-FILES=()
-HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
-COMPRESSION="zstd"
-EOF
-
-cat > "${AIROOTFS}/etc/closure-os/linux-zen-installed.preset" <<'EOF'
-ALL_kver="/boot/vmlinuz-linux-zen"
-PRESETS=('default' 'fallback')
-default_image="/boot/initramfs-linux-zen.img"
-fallback_image="/boot/initramfs-linux-zen-fallback.img"
-fallback_options="-S autodetect"
-EOF
+mkdir -p "${AIROOTFS}/etc/mkinitcpio.conf.d" "${AIROOTFS}/etc/mkinitcpio.d"
 
 # 4. Python Modules (Cardinal SAO, MCP Automation, Server Mode, Auth, UI, Integrated Proton Subsystem)
 mkdir -p "${AIROOTFS}/usr/lib/closure-os"/{cardinal,automation,server,auth,ui,compat}
@@ -273,7 +281,7 @@ fi
 
 # CLI Wrappers & Guest E2E Suite
 mkdir -p "${AIROOTFS}/usr/local/bin" "${AIROOTFS}/opt/closure-os/tests"
-cp "${REPO_ROOT}/build/install-closure-os.sh" "${AIROOTFS}/usr/local/bin/install-closure-os"
+cp "${REPO_ROOT}/installer/install-closure-os.sh" "${AIROOTFS}/usr/local/bin/install-closure-os"
 chmod 755 "${AIROOTFS}/usr/local/bin/install-closure-os"
 
 cp "${REPO_ROOT}/src/compat/install_ge_proton.sh" "${AIROOTFS}/usr/local/bin/closure-install-proton"
@@ -340,7 +348,7 @@ cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${AIROOTFS}/etc/systemd/s
 
 # Enable core system services & default graphical target via ArchISO systemd symlinks
 ln -sfn /usr/lib/systemd/system/graphical.target "${AIROOTFS}/etc/systemd/system/default.target"
-ln -sfn /usr/lib/systemd/system/lightdm.service "${AIROOTFS}/etc/systemd/system/display-manager.service"
+ln -sfn /usr/lib/systemd/system/sddm.service "${AIROOTFS}/etc/systemd/system/display-manager.service"
 ln -sfn /etc/systemd/system/closure-firstboot-init.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/closure-firstboot-init.service"
 ln -sfn /etc/systemd/system/cardinal-sao.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/cardinal-sao.service"
 ln -sfn /etc/systemd/system/closure-agentd.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/closure-agentd.service"
@@ -373,7 +381,7 @@ closure ALL=(ALL:ALL) NOPASSWD: ALL
 EOF
 
 # 7. Dual-Profile Templates, Automation Policy, Browser Memory Saver, TLP, PipeWire, BlueZ, zram, sysctl
-mkdir -p "${AIROOTFS}/etc/closure-os"/{i3,picom,rofi,dunst,alacritty,profiles,server}
+mkdir -p "${AIROOTFS}/etc/closure-os"/{dunst,alacritty,profiles,server}
 cp "${REPO_ROOT}/config/automation/policy.json" "${AIROOTFS}/etc/closure-os/agent-policy.json"
 
 mkdir -p "${AIROOTFS}/etc/chromium/policies/managed" "${AIROOTFS}/etc/opt/chrome/policies/managed"
@@ -407,15 +415,9 @@ cp "${REPO_ROOT}/config/system/wireplumber-bluetooth.conf" "${AIROOTFS}/etc/wire
 mkdir -p "${AIROOTFS}/etc/systemd"
 cp "${REPO_ROOT}/config/system/zram-generator.conf" "${AIROOTFS}/etc/systemd/zram-generator.conf"
 
-# 8. Desktop UI Configs
-cp "${REPO_ROOT}/config/i3/config" "${AIROOTFS}/etc/closure-os/i3/config"
-cp "${REPO_ROOT}/config/picom/picom.conf" "${AIROOTFS}/etc/closure-os/picom/picom.conf"
-cp "${REPO_ROOT}/config/rofi/closure.rasi" "${AIROOTFS}/etc/closure-os/rofi/closure.rasi"
+# 8. Desktop UI configs (dunst, alacritty; labwc/Quickshell/SDDM are installed in step 3)
 cp "${REPO_ROOT}/config/dunst/dunstrc" "${AIROOTFS}/etc/closure-os/dunst/dunstrc"
 cp "${REPO_ROOT}/config/alacritty/alacritty.toml" "${AIROOTFS}/etc/closure-os/alacritty/alacritty.toml"
-mkdir -p "${AIROOTFS}/etc/lightdm"
-cp "${REPO_ROOT}/config/lightdm/lightdm.conf" "${AIROOTFS}/etc/lightdm/lightdm.conf"
-cp "${REPO_ROOT}/config/lightdm/lightdm-gtk-greeter.conf" "${AIROOTFS}/etc/lightdm/lightdm-gtk-greeter.conf"
 
 # 9. Core Integrity Canary, 1:1 Immutable Golden Backups, & Golden SHA-256 Manifest
 # Note: /etc/os-release is intentionally excluded because mkarchiso appends IMAGE_ID/IMAGE_VERSION after airootfs copy
@@ -446,112 +448,23 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
         | sed 's|  |  /|' > "${AIROOTFS}/etc/closure-os/core-integrity.sha256"
 )
 
-# 10. Configure GRUB (UEFI + Loopback) & Syslinux (BIOS) Boot Entries for linux-zen
-# cow_spacesize=50% expands Live overlayfs beyond ArchISO's 256M default (supports Proton prefixes, stress tests & live updates)
+# 10. Bootloader and profile: GRUB (UEFI, PRTS-Crimson theme) + Syslinux (BIOS) + profiledef from archiso/
+# cow_spacesize=50% memperluas overlayfs Live (prefix Proton, stress test & update langsung)
 mkdir -p "${PROFILE_DIR}/grub" "${PROFILE_DIR}/syslinux"
+cp -a "${REPO_ROOT}/archiso/grub/." "${PROFILE_DIR}/grub/"
+cp -a "${REPO_ROOT}/archiso/syslinux/." "${PROFILE_DIR}/syslinux/"
+mkdir -p "${PROFILE_DIR}/grub/themes/prts-crimson"
+cp "${REPO_ROOT}/themes/grub-prts-crimson/"* "${PROFILE_DIR}/grub/themes/prts-crimson/"
 
-cat > "${PROFILE_DIR}/grub/grub.cfg" <<'EOF'
-set default=0
-set timeout=3
-set color_normal=white/black
-set color_highlight=white/red
-
-menuentry "Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install" {
-    set gfxpayload=keep
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-}
-
-menuentry "Closure OS 1.0 — Headless Server Mode (multi-user.target)" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-}
-
-menuentry "Closure OS 1.0 — Safe Graphics & Verbose Diagnostics" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-}
-EOF
-
-cat > "${PROFILE_DIR}/grub/loopback.cfg" <<'EOF'
-set default=0
-set timeout=3
-
-menuentry "Closure OS 1.0 (PRTS-Crimson) — Loopback Live" {
-    linux /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen img_dev=UUID=${archiso_img_dev_uuid} img_loop="${iso_path}" archisobasedir=%INSTALL_DIR% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-    initrd /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-}
-EOF
-
-cat > "${PROFILE_DIR}/syslinux/archiso_sys.cfg" <<'EOF'
-INCLUDE archiso_head.cfg
-DEFAULT closure_workstation
-TIMEOUT 30
-PROMPT 0
-INCLUDE archiso_sys-linux.cfg
-INCLUDE archiso_tail.cfg
-EOF
-
-cat > "${PROFILE_DIR}/syslinux/archiso_sys-linux.cfg" <<'EOF'
-LABEL closure_workstation
-MENU LABEL Closure OS 1.0 (PRTS-Crimson) — Arch Minimal Workstation Live / Install
-LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
-INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% quiet splash systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-
-LABEL closure_server
-MENU LABEL Closure OS 1.0 — Headless Server Mode (multi-user.target)
-LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
-INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% systemd.unit=multi-user.target systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-
-LABEL closure_safe
-MENU LABEL Closure OS 1.0 — Safe Graphics & Verbose Diagnostics
-LINUX /%INSTALL_DIR%/boot/x86_64/vmlinuz-linux-zen
-INITRD /%INSTALL_DIR%/boot/x86_64/initramfs-linux-zen.img
-APPEND archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% cow_spacesize=50% nomodeset systemd.unified_cgroup_hierarchy=1 psi=1 console=tty0 console=ttyS0,115200n8
-EOF
-
-# 11. Write Closure OS ArchISO profiledef.sh (modern archiso bootmodes)
-# Default SquashFS uses xz + x86 BCJ filter (official Arch releng standard) to keep ISO well below 2 GiB GitHub Release cap.
+# 11. profiledef.sh — SquashFS xz + BCJ x86 (standar releng) menjaga ISO < 2 GiB (batas GitHub Release)
 if [[ "${CLOSURE_SQUASHFS_COMP}" == "zstd" ]]; then
     SQUASHFS_OPTS="('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')"
 else
     SQUASHFS_OPTS="('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')"
 fi
-
-cat > "${PROFILE_DIR}/profiledef.sh" <<EOF
-#!/usr/bin/env bash
-iso_name="closure-os"
-iso_label="CLOSURE_OS_1_0"
-iso_publisher="Closure OS <https://github.com/ArcVielLouvent/closureOS>"
-iso_application="Closure OS ${CLOSURE_VERSION} (PRTS-Crimson) — Arch Linux Minimal"
-iso_version="${CLOSURE_VERSION}"
-install_dir="arch"
-buildmodes=('iso')
-bootmodes=('bios.syslinux' 'uefi.grub')
-arch="x86_64"
-pacman_conf="pacman.conf"
-airootfs_image_type="squashfs"
-airootfs_image_tool_options=${SQUASHFS_OPTS}
-bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
-file_permissions=(
-  ["/etc/sudoers.d/closure"]="0:0:440"
-  ["/usr/libexec/closure-os/firstboot-init.sh"]="0:0:755"
-  ["/usr/libexec/closure-os/heal_core.sh"]="0:0:755"
-  ["/usr/libexec/closure-os/proton-binfmt-exec"]="0:0:755"
-  ["/usr/libexec/closure-os/closure-firewall-helper"]="0:0:755"
-  ["/usr/lib/closure-os/ui/closure_launcher.py"]="0:0:755"
-  ["/usr/local/bin/install-closure-os"]="0:0:755"
-  ["/usr/local/bin/closure-installer-gui"]="0:0:755"
-  ["/usr/local/bin/closure-proton"]="0:0:755"
-  ["/usr/local/bin/closure-proton-update"]="0:0:755"
-  ["/usr/local/bin/closure-install-proton"]="0:0:755"
-  ["/usr/local/bin/closure-mode"]="0:0:755"
-  ["/usr/local/bin/closure-mcp"]="0:0:755"
-  ["/opt/closure-os/tests/guest_e2e_suite.py"]="0:0:755"
-)
-EOF
+sed -e "s|@CLOSURE_VERSION@|${CLOSURE_VERSION}|g" \
+    -e "s|@SQUASHFS_OPTS@|${SQUASHFS_OPTS}|g" \
+    "${REPO_ROOT}/archiso/profiledef.sh" > "${PROFILE_DIR}/profiledef.sh"
 
 log "Building hybrid BIOS + UEFI ArchISO via mkarchiso (squashfs=${CLOSURE_SQUASHFS_COMP}) -> ${OUT_DIR}/${ISO_NAME}..."
 mkarchiso -v -w "${MKARCHISO_WORK}" -o "${OUT_DIR}" "${PROFILE_DIR}"

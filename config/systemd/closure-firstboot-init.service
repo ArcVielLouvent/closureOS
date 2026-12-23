@@ -2,7 +2,7 @@
 Description=Closure OS — Arch Linux First-Boot User, SSH Key, & Desktop Initializer
 DefaultDependencies=no
 After=local-fs.target systemd-tmpfiles-setup.service
-Before=systemd-user-sessions.service lightdm.service sshd.service cardinal-sao.service closure-agentd.service getty@tty1.service serial-getty@ttyS0.service
+Before=systemd-user-sessions.service sddm.service sshd.service cardinal-sao.service closure-agentd.service getty@tty1.service serial-getty@ttyS0.service
 ConditionPathExists=!/var/lib/closure-os/.initialized
 
 [Service]

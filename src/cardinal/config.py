@@ -9,7 +9,8 @@ from typing import FrozenSet, Tuple
 
 # Full-Spectrum Self-Healing Policy Flags
 FULL_SPECTRUM_SELF_HEALING: bool = True
-PROTON_PREFIX_SELF_HEALING: bool = True
+# Locked protocol: Cardinal NEVER repairs or resets a Wine/Proton prefix or runtime.
+WINE_PROTON_AUTORECOVERY: bool = False
 APP_LAYER_SELF_HEALING: bool = True
 UI_LAYER_SELF_HEALING: bool = True
 PACKAGE_SELF_HEALING: bool = True
@@ -52,12 +53,9 @@ UNSAVED_DATA_PROTECTED_APPS: FrozenSet[str] = frozenset(
 
 DESKTOP_UI_COMPONENTS: FrozenSet[str] = frozenset(
     {
-        "closure_topbar.py",
-        "closure_dock.py",
-        "closure_hud.py",
-        "closure_companion.py",
+        "quickshell",
+        "swaybg",
         "closure_sysmon.py",
-        "picom",
         "dunst",
     }
 )
@@ -114,7 +112,7 @@ class CardinalConfig:
     integrity_interval_sec: float = 30.0
 
     full_spectrum_self_healing: bool = FULL_SPECTRUM_SELF_HEALING
-    proton_prefix_self_healing: bool = PROTON_PREFIX_SELF_HEALING
+    wine_proton_autorecovery: bool = WINE_PROTON_AUTORECOVERY
     app_layer_self_healing: bool = APP_LAYER_SELF_HEALING
     ui_layer_self_healing: bool = UI_LAYER_SELF_HEALING
     package_self_healing: bool = PACKAGE_SELF_HEALING

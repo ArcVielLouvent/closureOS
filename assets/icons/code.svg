@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>VS Code</title>
+  <polyline points="33,7 10,27 33,41"/>
+  <polyline points="33,7 42,11 42,37 33,41"/>
+  <line x1="33" y1="7" x2="33" y2="41"/>
+  <line x1="10" y1="22" x2="10" y2="32"/>
+</svg>

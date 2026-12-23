@@ -80,15 +80,15 @@ def probe_installable_disks() -> List[Dict[str, str]]:
 def validate_install_params(disk_path: str, hostname: str, username: str, password: str, confirm: str) -> List[str]:
     errors: List[str] = []
     if not disk_path.startswith("/dev/"):
-        errors.append("Pilih disk target yang valid (mis. /dev/sda atau /dev/nvme0n1).")
+        errors.append("Select a valid target disk (e.g. /dev/sda or /dev/nvme0n1).")
     if not VALID_HOST_RE.match(hostname.strip()):
-        errors.append("Hostname hanya boleh huruf, angka, dan tanda hubung (-).")
+        errors.append("Hostname may only contain letters, digits and hyphens (-).")
     if not VALID_USER_RE.match(username.strip()):
         errors.append("Username harus huruf kecil/angka (diawali huruf kecil).")
     if len(password) < 4:
-        errors.append("Kata sandi minimal 4 karakter.")
+        errors.append("Password must be at least 4 characters.")
     if password != confirm:
-        errors.append("Konfirmasi kata sandi tidak cocok.")
+        errors.append("Password confirmation does not match.")
     return errors
 
 
@@ -147,7 +147,7 @@ def launch_installer_gui() -> int:
     hdr.pack_start(t_lbl, False, False, 0)
     root.pack_start(hdr, False, False, 0)
 
-    warn = Gtk.Label(label="PERHATIAN: Disk target yang dipilih akan diformat seluruhnya (GPT + EFI + ext4).")
+    warn = Gtk.Label(label="WARNING: the selected target disk will be completely formatted (GPT + EFI + ext4).")
     warn.get_style_context().add_class("warn")
     warn.set_xalign(0)
     root.pack_start(warn, False, False, 0)
@@ -172,7 +172,7 @@ def launch_installer_gui() -> int:
     conf_entry.set_text("closure")
 
     profile_combo = Gtk.ComboBoxText()
-    profile_combo.append("desktop", "Workstation Desktop (i3 + Proton + Cardinal)")
+    profile_combo.append("desktop", "Workstation Desktop (labwc + Quickshell + Proton + Cardinal)")
     profile_combo.append("server", "Headless Server OS (BBR + Hardened SSH + nftables)")
     profile_combo.set_active(0)
 
@@ -181,8 +181,8 @@ def launch_installer_gui() -> int:
         ("Hostname:", host_entry),
         ("Username:", user_entry),
         ("Password:", pass_entry),
-        ("Konfirmasi Password:", conf_entry),
-        ("Profil Awal:", profile_combo),
+        ("Confirm Password:", conf_entry),
+        ("Initial Profile:", profile_combo),
     ]
     for r, (lbl, widget) in enumerate(fields):
         l = Gtk.Label(label=lbl)
@@ -194,7 +194,7 @@ def launch_installer_gui() -> int:
 
     pbar = Gtk.ProgressBar()
     pbar.set_show_text(True)
-    pbar.set_text("Menunggu konfirmasi instalasi...")
+    pbar.set_text("Waiting for installation confirmation...")
     root.pack_start(pbar, False, False, 2)
 
     log_buf = Gtk.TextBuffer()
@@ -224,7 +224,7 @@ def launch_installer_gui() -> int:
                 flags=0,
                 message_type=Gtk.MessageType.ERROR,
                 buttons=Gtk.ButtonsType.OK,
-                text="Validasi Gagal",
+                text="Validation Failed",
             )
             md.format_secondary_text("\n".join(errs))
             md.run()
@@ -236,11 +236,11 @@ def launch_installer_gui() -> int:
             flags=0,
             message_type=Gtk.MessageType.WARNING,
             buttons=Gtk.ButtonsType.YES_NO,
-            text=f"Konfirmasi Format & Instal ke {disk}?",
+            text=f"Confirm format & install to {disk}?",
         )
         md.format_secondary_text(
-            f"SELURUH data pada {disk} akan dihapus permanen.\n"
-            f"Hostname: {hostname} | User: {username} | Profil: {profile}"
+            f"ALL data on {disk} will be permanently erased.\n"
+            f"Hostname: {hostname} | User: {username} | Profile: {profile}"
         )
         ans = md.run()
         md.destroy()
@@ -248,7 +248,7 @@ def launch_installer_gui() -> int:
             return
 
         btn_install.set_sensitive(False)
-        pbar.set_text(f"Memasang Closure OS ke {disk}...")
+        pbar.set_text(f"Installing Closure OS to {disk}...")
 
         def _worker() -> None:
             argv = build_install_argv(disk, hostname, username, profile)
@@ -271,7 +271,7 @@ def launch_installer_gui() -> int:
                 GLib.idle_add(
                     lambda: (
                         pbar.set_fraction(1.0 if rc == 0 else 0.0),
-                        pbar.set_text("Instalasi SELESAI! Silakan cabut USB dan reboot." if rc == 0 else f"Instalasi gagal (rc={rc})."),
+                        pbar.set_text("Installation COMPLETE! Remove the USB drive and reboot." if rc == 0 else f"Installation failed (rc={rc})."),
                         btn_install.set_sensitive(True),
                         False,
                     )[-1]

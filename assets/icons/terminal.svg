@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>Terminal</title>
+  <rect x="5" y="8" width="38" height="32" rx="3"/>
+  <polyline points="13,19 21,25 13,31"/>
+  <line x1="25" y1="32" x2="35" y2="32"/>
+</svg>

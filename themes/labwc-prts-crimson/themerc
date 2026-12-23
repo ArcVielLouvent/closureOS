@@ -1,0 +1,50 @@
+# Closure OS — labwc theme "prts-crimson"  (~/.local/share/themes/prts-crimson/labwc/themerc)
+# Palet: Pitch Black #000/#0b0b0b, Deep Crimson #e60026/#ff1a3c, putih #ffffff, abu #a0a0a0.
+border.width: 2
+padding.width: 6
+padding.height: 4
+window.titlebar.padding.height: 4
+
+window.active.border.color: #e60026
+window.inactive.border.color: #2a2a2e
+window.active.indicator.toggled-keybind.color: #ff1a3c
+
+window.active.title.bg.color: #0b0b0b
+window.inactive.title.bg.color: #070707
+window.active.label.text.color: #ffffff
+window.inactive.label.text.color: #a0a0a0
+window.label.text.justify: left
+
+window.active.button.unpressed.image.color: #ffffff
+window.inactive.button.unpressed.image.color: #6a6a70
+window.active.button.hover.image.color: #ff1a3c
+window.inactive.button.hover.image.color: #ff1a3c
+
+menu.overlap.x: 0
+menu.overlap.y: 0
+menu.width.min: 140
+menu.width.max: 320
+menu.items.bg.color: #0b0b0b
+menu.items.text.color: #ffffff
+menu.items.active.bg.color: #e60026
+menu.items.active.text.color: #ffffff
+menu.items.padding.x: 10
+menu.items.padding.y: 6
+menu.separator.width: 1
+menu.separator.padding.width: 6
+menu.separator.padding.height: 3
+menu.separator.color: #2a2a2e
+menu.title.bg.color: #e60026
+menu.title.text.color: #ffffff
+
+osd.bg.color: #0b0b0b
+osd.border.color: #e60026
+osd.border.width: 2
+osd.label.text.color: #ffffff
+osd.window-switcher.width: 600
+osd.window-switcher.padding: 6
+osd.window-switcher.item.padding.x: 10
+osd.window-switcher.item.padding.y: 4
+osd.window-switcher.item.active.border.width: 2
+osd.workspace-switcher.boxes.width: 24
+osd.workspace-switcher.boxes.height: 24

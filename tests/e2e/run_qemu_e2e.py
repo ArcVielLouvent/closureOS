@@ -6,7 +6,7 @@ Boots the actual built Closure OS ISO inside QEMU with virtual hardware:
     QMP control socket (real framebuffer screenshots), and Serial console (ttyS0).
 Lifecycle validated end-to-end:
   1. Power On & Syslinux/GRUB -> linux-zen Kernel -> Plymouth 6-stage boot (captures boot screenshot)
-  2. Reaches systemd + firstboot-init + LightDM/i3 + Stage 7 Auth & Desktop UI (captures UI screenshots)
+  2. Reaches systemd + firstboot-init + SDDM auth + labwc/Quickshell Desktop UI (captures UI screenshots)
   3. Performs OSC-3008 & echo-safe serial shell handshake (`CLOSURE_SHELL_READY`) and runs
      `/opt/closure-os/tests/guest_e2e_suite.py` INSIDE Closure OS over serial console
   4. Streams live `[CLOSURE-E2E]` progress, captures screenshots, & extracts full guest E2E JSON report

@@ -7,7 +7,7 @@ Provides full-spectrum autonomous self-healing across the ENTIRE OS:
   - Gaming Mode (`cgroup.freeze` on `closure-background.slice`)
   - Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
   - Native Linux applications (with unsaved-data whitelist protection)
-  - Integrated Proton isolated prefixes (stale lock/shader cache cleanup & isolated wineserver recovery)
+  - Wine/Proton: containment cgroups v2 saja (NOL auto-recovery / reset prefix — protokol terkunci)
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .config import (
     CardinalConfig,
     FULL_SPECTRUM_SELF_HEALING,
     PACKAGE_SELF_HEALING,
-    PROTON_PREFIX_SELF_HEALING,
+    WINE_PROTON_AUTORECOVERY,
     UI_LAYER_SELF_HEALING,
 )
 from .containment_controller import ContainmentController
@@ -66,7 +66,7 @@ class CardinalDaemon:
                 "server_service_self_healing": True,
                 "desktop_ui_self_healing": UI_LAYER_SELF_HEALING,
                 "linux_app_self_healing": APP_LAYER_SELF_HEALING,
-                "proton_prefix_self_healing": PROTON_PREFIX_SELF_HEALING,
+                "proton_prefix_self_healing": WINE_PROTON_AUTORECOVERY,
                 "cgroup_freeze_supported": True,
                 "unsaved_data_whitelist_enabled": True,
             },
@@ -83,7 +83,6 @@ class CardinalDaemon:
                 "core_recoveries": self.recovery.core_recoveries,
                 "ui_recoveries": self.recovery.ui_recoveries,
                 "app_recoveries": self.recovery.app_recoveries,
-                "proton_recoveries": self.recovery.proton_recoveries,
                 "protected_whitelist_skips": self.recovery.protected_whitelist_skips,
             },
             "recent_events": self.recent_events[-10:],
@@ -113,18 +112,18 @@ class CardinalDaemon:
             self.status = "NOMINAL"
 
         elif ev.classification == "PROTON_APP":
-            self.status = "RECOVERING_PROTON"
+            # Zero-interference protocol: no recovery or reset of Wine/Proton prefixes or runtimes.
+            # Cardinal only isolates through cgroups v2 so the failure cannot spread to the host OS.
+            self.status = "CONTAINING_PROTON"
             action = self.containment.apply_psi_containment(
                 self.observer.read_psi().mem_some_avg10, is_proton_event=True
             )
-            prefix_target = str(self.cfg.proton_prefix_root / "default")
-            res = await self.recovery.dispatch_recovery("proton_prefix", prefix_target)
             self._record_event(
                 {
                     "containment": action.action,
-                    "action": res.action,
-                    "target": res.target,
-                    "succeeded": res.succeeded,
+                    "action": "CONTAIN_ONLY",
+                    "target": ev.target,
+                    "succeeded": True,
                 }
             )
             self.status = "NOMINAL"

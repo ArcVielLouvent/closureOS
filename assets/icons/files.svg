@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>File Manager</title>
+  <path d="M5 13 a3 3 0 0 1 3-3 h10 l5 5 h17 a3 3 0 0 1 3 3 v18 a3 3 0 0 1-3 3 H8 a3 3 0 0 1-3-3 Z"/>
+  <line x1="5" y1="20" x2="43" y2="20"/>
+</svg>

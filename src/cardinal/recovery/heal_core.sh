@@ -5,9 +5,9 @@
 #   - file          : Restore tampered/missing core files from golden backups
 #   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
 #   - cache         : Purge safe temporary OS, journal, & stale app caches
-#   - ui            : Restart crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
+#   - ui            : Restart crashed Closure Desktop UI (Quickshell shell, swaybg, dunst, SysMon) — Wayland/labwc
 #   - app           : Clean up hung/crashed Linux apps (respects unsaved-data whitelist)
-#   - proton_prefix : Isolated Proton prefix repair (scoped wineserver cleanup, stale .lock & shader cache removal)
+#   - (Wine/Proton) : OUT of scope. Cardinal never repairs or resets prefixes; cgroups v2 containment only.
 set -euo pipefail
 
 FAULT_TYPE="${1:-cache}"
@@ -16,7 +16,7 @@ BACKUP_ROOT="/var/backups/closure-os-core"
 
 detect_desktop_user() {
     local u=""
-    u="$(ps -eo user:32,comm --no-headers 2>/dev/null | awk '$2 == "i3" { print $1; exit }')"
+    u="$(ps -eo user:32,comm --no-headers 2>/dev/null | awk '$2 == "labwc" { print $1; exit }')"
     if [[ -n "${u}" && "${u}" != "root" ]] && id -u "${u}" >/dev/null 2>&1; then
         echo "${u}"
         return 0
@@ -29,19 +29,32 @@ detect_desktop_user() {
     [[ -n "${u}" ]] && echo "${u}"
 }
 
-detect_xauth() {
-    local user="$1"
-    local home_dir
-    home_dir="$(getent passwd "${user}" 2>/dev/null | cut -d: -f6 || echo "/home/${user}")"
-    if [[ -f "${home_dir}/.Xauthority" ]]; then
-        echo "${home_dir}/.Xauthority"
+# Find the user's Wayland socket (labwc creates wayland-0 in /run/user/UID)
+detect_wayland_display() {
+    local user="$1" uid sock
+    uid="$(id -u "${user}" 2>/dev/null || true)"
+    [[ -n "${uid}" ]] || return 1
+    for sock in /run/user/"${uid}"/wayland-*; do
+        [[ -S "${sock}" ]] || continue
+        basename "${sock}"
         return 0
-    fi
-    local i3_pid
-    i3_pid="$(pgrep -u "${user}" -x i3 2>/dev/null | head -n1 || true)"
-    if [[ -n "${i3_pid}" && -r "/proc/${i3_pid}/environ" ]]; then
-        tr '\0' '\n' < "/proc/${i3_pid}/environ" 2>/dev/null | awk -F= '$1 == "XAUTHORITY" { print $2; exit }' || true
-    fi
+    done
+    return 1
+}
+
+# Run a command as the desktop user with the Wayland session environment (non-blocking)
+run_in_desktop() {
+    local user="$1"; shift
+    local uid wl
+    uid="$(id -u "${user}")"
+    wl="$(detect_wayland_display "${user}" || true)"
+    [[ -n "${wl}" ]] || return 1
+    runuser -u "${user}" -- env \
+        "XDG_RUNTIME_DIR=/run/user/${uid}" \
+        "WAYLAND_DISPLAY=${wl}" \
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+        XDG_CURRENT_DESKTOP=labwc:wlroots \
+        "$@"
 }
 
 notify_desktop() {
@@ -49,17 +62,8 @@ notify_desktop() {
     local body="$2"
     local duser
     duser="$(detect_desktop_user || true)"
-    if [[ -n "${duser}" && -S /tmp/.X11-unix/X0 ]] && command -v notify-send >/dev/null 2>&1; then
-        local uid xauth
-        uid="$(id -u "${duser}")"
-        xauth="$(detect_xauth "${duser}" || true)"
-        timeout 3 runuser -u "${duser}" -- env \
-            DISPLAY=:0 \
-            ${xauth:+XAUTHORITY="${xauth}"} \
-            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
-            notify-send -a "Cardinal SAO" \
-            -i /usr/share/closure-os/icons/closure-logo-taskbar-48.png \
-            "${title}" "${body}" </dev/null >/dev/null 2>&1 || true
+    if [[ -n "${duser}" ]] && command -v notify-send >/dev/null 2>&1; then
+        timeout 3 bash -c "$(declare -f detect_wayland_display run_in_desktop); run_in_desktop \"\$1\" notify-send -a 'Cardinal SAO' -i /usr/share/closure-os/icons/closure-emblem-48.png \"\$2\" \"\$3\"" _ "${duser}" "${title}" "${body}" </dev/null >/dev/null 2>&1 || true
     fi
 }
 
@@ -69,7 +73,7 @@ case "${FAULT_TYPE}" in
         systemctl reset-failed "${TARGET}" 2>/dev/null || true
         systemctl restart "${TARGET}"
         systemctl is-active --quiet "${TARGET}"
-        notify_desktop "Cardinal SAO // Unit Recovered" "Service ${TARGET} dipulihkan ke status aktif."
+        notify_desktop "Cardinal SAO // Unit Recovered" "Service ${TARGET} restored to active."
         echo "[CARDINAL-HEAL] Unit ${TARGET} restored to active state."
         ;;
 
@@ -79,7 +83,7 @@ case "${FAULT_TYPE}" in
             echo "[CARDINAL-HEAL] Restoring verified core file: ${TARGET}"
             mkdir -p "$(dirname "${TARGET}")"
             cp -a "${BACKUP_FILE}" "${TARGET}"
-            notify_desktop "Cardinal SAO // File Restored" "Berkas inti ${TARGET} dipulihkan dari backup terverifikasi."
+            notify_desktop "Cardinal SAO // File Restored" "Core file ${TARGET} restored from a verified backup."
             echo "[CARDINAL-HEAL] Restored ${TARGET} from immutable golden backup."
         else
             echo "[CARDINAL-HEAL] Golden backup missing for ${TARGET}" >&2
@@ -106,7 +110,7 @@ case "${FAULT_TYPE}" in
                 exit 45
             fi
             pacman -S --noconfirm "${TARGET}"
-            notify_desktop "Cardinal SAO // Package Repaired" "Paket Arch ${TARGET} berhasil diinstal ulang."
+            notify_desktop "Cardinal SAO // Package Repaired" "Arch package ${TARGET} reinstalled."
             echo "[CARDINAL-HEAL] Arch package ${TARGET} reinstalled cleanly."
         fi
         ;;
@@ -117,39 +121,43 @@ case "${FAULT_TYPE}" in
         find /tmp -maxdepth 1 -name "closure-tmp-*" -mmin +30 -delete 2>/dev/null || true
         find /home -maxdepth 4 -path "*/.cache/mesa_shader_cache/*" -type f -mtime +14 -delete 2>/dev/null || true
         sync
-        notify_desktop "Cardinal SAO // Cache Cleaned" "Cache sementara OS & aplikasi dibersihkan aman."
+        notify_desktop "Cardinal SAO // Cache Cleaned" "Temporary OS and application caches cleaned safely."
         echo "[CARDINAL-HEAL] Safe OS & app cache maintenance complete."
         ;;
 
     ui)
         echo "[CARDINAL-HEAL] Recovering Closure Desktop UI component: ${TARGET}"
         DUSER="$(detect_desktop_user || true)"
-        XAUTH="$([[ -n "${DUSER}" ]] && detect_xauth "${DUSER}" || true)"
         case "${TARGET}" in
-            closure_topbar.py|closure_dock.py|closure_hud.py|closure_companion.py|closure_sysmon.py)
-                pkill -f "/usr/lib/closure-os/ui/${TARGET}" 2>/dev/null || true
-                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
-                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        nohup /usr/bin/python3 "/usr/lib/closure-os/ui/${TARGET}" </dev/null >/dev/null 2>&1 &
+            quickshell|qs)
+                pkill -x qs 2>/dev/null || pkill -x quickshell 2>/dev/null || true
+                if [[ -n "${DUSER}" ]]; then
+                    run_in_desktop "${DUSER}" nohup qs -c prts -d </dev/null >/dev/null 2>&1 || true
                 fi
-                notify_desktop "Cardinal SAO // UI Recovered" "Komponen UI ${TARGET} dijalankan kembali."
-                echo "[CARDINAL-HEAL] Desktop UI widget ${TARGET} recovered."
+                notify_desktop "Cardinal SAO // UI Recovered" "Shell Quickshell (Dock/HUD/Companion) restarted."
+                echo "[CARDINAL-HEAL] Quickshell desktop shell recovered."
                 ;;
-            picom)
-                pkill -x picom 2>/dev/null || true
-                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
-                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        picom --config /etc/closure-os/picom/picom.conf -b </dev/null >/dev/null 2>&1 || true
+            swaybg)
+                pkill -x swaybg 2>/dev/null || true
+                if [[ -n "${DUSER}" ]]; then
+                    WALL="/usr/share/closure-os/wallpapers/prts-obsidian-emblem.png"
+                    run_in_desktop "${DUSER}" nohup swaybg -i "${WALL}" -m fill </dev/null >/dev/null 2>&1 || true
                 fi
-                echo "[CARDINAL-HEAL] Compositor picom recovered."
+                echo "[CARDINAL-HEAL] Wallpaper daemon swaybg recovered."
                 ;;
             dunst)
                 pkill -x dunst 2>/dev/null || true
-                if [[ -n "${DUSER}" && -S /tmp/.X11-unix/X0 ]]; then
-                    runuser -u "${DUSER}" -- env DISPLAY=:0 ${XAUTH:+XAUTHORITY="${XAUTH}"} \
-                        nohup dunst -config /etc/closure-os/dunst/dunstrc </dev/null >/dev/null 2>&1 &
+                if [[ -n "${DUSER}" ]]; then
+                    run_in_desktop "${DUSER}" nohup dunst -config /etc/closure-os/dunst/dunstrc </dev/null >/dev/null 2>&1 || true
                 fi
                 echo "[CARDINAL-HEAL] Notification daemon dunst recovered."
+                ;;
+            closure_sysmon.py)
+                pkill -f "/usr/lib/closure-os/ui/closure_sysmon.py" 2>/dev/null || true
+                if [[ -n "${DUSER}" ]]; then
+                    run_in_desktop "${DUSER}" nohup /usr/bin/python3 /usr/lib/closure-os/ui/closure_sysmon.py </dev/null >/dev/null 2>&1 || true
+                fi
+                echo "[CARDINAL-HEAL] System monitor recovered."
                 ;;
             *)
                 echo "[CARDINAL-HEAL] Unknown Desktop UI component: ${TARGET}" >&2
@@ -167,27 +175,14 @@ case "${FAULT_TYPE}" in
         echo "[CARDINAL-HEAL] Performing graceful Linux application recovery for: ${BASE_APP}"
         find /tmp -maxdepth 2 -name "*${BASE_APP}*.lock" -delete 2>/dev/null || true
         pkill -TERM -x "${BASE_APP}" 2>/dev/null || true
-        notify_desktop "Cardinal SAO // App Recovered" "Aplikasi ${BASE_APP} dipulihkan secara aman."
+        notify_desktop "Cardinal SAO // App Recovered" "Application ${BASE_APP} recovered safely."
         echo "[CARDINAL-HEAL] Application '${BASE_APP}' recovery routine completed."
         ;;
 
     proton_prefix)
-        if ! echo "${TARGET}" | grep -Eq '^(/home/[^/]+/\.local/share/closure/(proton-prefixes|prefixes)/|/tmp/closure-proton-)'; then
-            echo "[CARDINAL-HEAL] Rejected unauthorized Proton prefix path: ${TARGET}" >&2
-            exit 44
-        fi
-        echo "[CARDINAL-HEAL] Running isolated Proton prefix self-healing on: ${TARGET}"
-        mkdir -p "${TARGET}/pfx/drive_c"
-
-        if command -v wineserver >/dev/null 2>&1; then
-            WINEPREFIX="${TARGET}/pfx" wineserver -k 2>/dev/null || true
-            WINEPREFIX="${TARGET}" wineserver -k 2>/dev/null || true
-        fi
-
-        find "${TARGET}" -maxdepth 4 \( -name "*.lock" -o -name "*.dxvk-cache" -o -name "vkd3d-proton.cache*" -o -name "*.corrupt" \) -delete 2>/dev/null || true
-        date -u +"%Y-%m-%dT%H:%M:%SZ" > "${TARGET}/.cardinal-healed"
-        notify_desktop "Cardinal SAO // Proton Prefix Healed" "Prefix Proton $(basename "${TARGET}") dipulihkan secara terisolasi."
-        echo "[CARDINAL-HEAL] Isolated Proton prefix '${TARGET}' healed cleanly without affecting OS or other prefixes."
+        # "Zero Wine/Proton interference" protocol: prefixes and runtimes are outside auto-recovery.
+        echo "[CARDINAL-HEAL] Wine/Proton prefix is outside Cardinal scope (cgroups v2 containment only): ${TARGET}" >&2
+        exit 46
         ;;
 
     *)

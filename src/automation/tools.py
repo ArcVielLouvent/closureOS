@@ -150,7 +150,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "ui.automate",
-        "description": "Inspect active X11/i3 display or capture a screen/window snapshot (supports headless Xvfb probe).",
+        "description": "Inspect the active Wayland (labwc) display or capture a screen snapshot via grim; X11 window listing needs XWayland tooling.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -335,37 +335,44 @@ class ToolExecutor:
         return {"ok": res["returncode"] == 0, "argv": argv, **res}
 
     def _ui_automate(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        """Inspect the Wayland (labwc) session and take screenshots with grim. XWayland is used when X11 exists."""
         action = str(args["action"])
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+        sockets = sorted(p.name for p in runtime.glob("wayland-*") if not p.name.endswith(".lock")) if runtime.is_dir() else []
+        wayland = os.environ.get("WAYLAND_DISPLAY") or (sockets[0] if sockets else "")
         display = os.environ.get("DISPLAY", ":0")
-        has_xorg = Path("/tmp/.X11-unix/X0").exists()
-        has_xvfb = bool(shutil.which("Xvfb"))
+        has_x11 = Path("/tmp/.X11-unix/X0").exists()
         if action == "display_info":
             return {
                 "ok": True,
+                "session": "wayland" if wayland else ("x11" if has_x11 else "none"),
+                "wayland_display": wayland,
+                "wayland_socket_active": bool(wayland),
                 "display": display,
-                "x11_socket_active": has_xorg,
-                "xvfb_available": has_xvfb,
-                "xdotool_available": bool(shutil.which("xdotool")),
-                "scrot_available": bool(shutil.which("scrot")),
+                "x11_socket_active": has_x11,
+                "grim_available": bool(shutil.which("grim")),
+                "wlr_randr_available": bool(shutil.which("wlr-randr")),
             }
         if args.get("dry_run"):
-            return {"ok": True, "dry_run": True, "action": action, "display": display}
+            return {"ok": True, "dry_run": True, "action": action, "wayland_display": wayland}
         if action == "list_windows":
-            if not shutil.which("xdotool"):
-                return {"ok": False, "error": "xdotool not installed"}
-            env = os.environ.copy()
-            env["DISPLAY"] = display
-            proc = subprocess.run(["xdotool", "search", "--name", "."], capture_output=True, text=True, env=env, timeout=10)
-            return {"ok": proc.returncode == 0, "window_ids": proc.stdout.strip().splitlines(), "stderr": proc.stderr}
+            # Listing Wayland windows needs a foreign-toplevel client, so
+            # the running UI processes are reported instead.
+            ps = subprocess.run(["ps", "-eo", "comm"], capture_output=True, text=True, timeout=10).stdout.split()
+            ui = sorted({c for c in ps if c in {"labwc", "qs", "quickshell", "swaybg", "dunst", "alacritty", "chromium", "code"}})
+            return {"ok": True, "windows_unavailable": True, "ui_processes": ui}
         if action == "screenshot":
             out = str(args.get("output_path", "/tmp/closure-agent-shot.png"))
             if not out.startswith("/tmp/"):
                 return {"ok": False, "error": "Screenshot output_path must reside inside /tmp/"}
-            if not shutil.which("scrot"):
-                return {"ok": False, "error": "scrot not installed"}
+            if not shutil.which("grim"):
+                return {"ok": False, "error": "grim not installed"}
+            if not wayland:
+                return {"ok": False, "error": "no active Wayland session"}
             env = os.environ.copy()
-            env["DISPLAY"] = display
-            proc = subprocess.run(["scrot", "-o", out], capture_output=True, text=True, env=env, timeout=10)
+            env["WAYLAND_DISPLAY"] = wayland
+            env["XDG_RUNTIME_DIR"] = str(runtime)
+            proc = subprocess.run(["grim", out], capture_output=True, text=True, env=env, timeout=15)
             return {"ok": proc.returncode == 0 and Path(out).exists(), "output_path": out, "stderr": proc.stderr}
         return {"ok": False, "error": f"Unsupported UI action: {action}"}
 

@@ -1,0 +1,126 @@
+# Closure OS — Curated Minimal Arch Linux Package Manifest ([core], [extra], [multilib])
+# Zero bloatware (no snapd, no telemetry, no heavy DE daemons, zero AUR build dependencies)
+# Dual-Profile Workstation + Hardened Server OS + Integrated Proton + Zero-Terminal GUI + MCP Automation
+
+# Core Kernel (Linux-Zen 6.14+ with NTSYNC, cgroups v2, PSI), Live ArchISO, zram, & Firmware
+base
+linux-zen
+linux-firmware
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+grub
+efibootmgr
+os-prober
+dosfstools
+e2fsprogs
+parted
+squashfs-tools
+arch-install-scripts
+zram-generator
+dbus
+sudo
+polkit
+polkit-gnome
+ca-certificates
+curl
+wget
+gnupg
+desktop-file-utils
+udisks2
+gvfs
+gvfs-mtp
+rsync
+
+# Boot Animation (Plymouth PRTS-Crimson) & Auth Display Manager (SDDM, Qt6, greeter X11)
+plymouth
+sddm
+qt6-declarative
+qt6-svg
+qt6-5compat
+qt6-wayland
+xorg-server
+xorg-xauth
+xf86-video-amdgpu
+xf86-input-libinput
+
+# Wayland Desktop PRTS-Crimson: labwc (compositor) + Quickshell (Dock/HUD/Companion/Launcher) + Zero-Terminal GUIs
+labwc
+quickshell
+xorg-xwayland
+swaybg
+swaylock
+grim
+slurp
+wl-clipboard
+wtype
+wlr-randr
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+dunst
+libnotify
+alacritty
+pcmanfm
+network-manager-applet
+blueman
+pavucontrol
+brightnessctl
+chromium
+code
+firefox
+ttf-jetbrains-mono
+ttf-dejavu
+adwaita-icon-theme
+hicolor-icon-theme
+
+# Python Runtime & GTK3 (Cardinal SAO, MCP Agent, Control Hub, Installer GUI, SysMon) + aset pipeline (pillow)
+python
+python-gobject
+python-cairo
+gtk3
+python-pillow
+python-psutil
+librsvg
+
+# Audio (PipeWire), Bluetooth (BlueZ), Networking (Wi-Fi), Camera (V4L2), Power (TLP)
+pipewire
+pipewire-pulse
+pipewire-alsa
+pipewire-jack
+wireplumber
+alsa-utils
+bluez
+bluez-utils
+networkmanager
+iw
+wpa_supplicant
+tlp
+tlp-rdw
+acpi
+v4l-utils
+
+# Dual-Profile Server OS Stack (Hardened OpenSSH, nftables Firewall, Fail2ban, Networking Tools)
+openssh
+nftables
+fail2ban
+iproute2
+pacman-contrib
+
+# Integrated OS-Level Proton / Windows Compatibility Base Layer (Multilib Vulkan/Mesa RADV + WoW64)
+wine
+mesa
+vulkan-radeon
+lib32-mesa
+lib32-vulkan-radeon
+vulkan-icd-loader
+lib32-vulkan-icd-loader
+vulkan-tools
+
+# E2E Diagnostics & Stress Validation Tools
+stress-ng
+procps-ng
+pciutils
+usbutils
+jq
+util-linux

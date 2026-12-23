@@ -7,7 +7,7 @@ the unrestricted supreme admin console:
   2. Wi-Fi, BT & Audio    : Scan & connect Wi-Fi (nmcli), Bluetooth (BlueZ/Blueman), PipeWire Speaker & Mic sliders, ARandR/Pavucontrol
   3. Task & Service Mgr   : Interactive process Terminate/Kill (unsaved-data guard) + cgroup freeze + systemd Start/Stop/Restart
   4. Proton Terintegrasi  : Active OS-level Proton status, independent Check/Update/Rollback, Prefix Manager & .exe runner
-  5. Aplikasi & Paket     : Curated Arch app catalog, `pacman -Ss`, Install (`pacman -Syu --needed`)/Remove/OS Upgrade with live log
+  5. Applications & Pkgs  : Curated Arch app catalog, `pacman -Ss`, Install (`pacman -Syu --needed`)/Remove/OS Upgrade with live log
   6. Storage & Server     : USB/Disk auto-mount/eject (udisksctl), GUI OS Installer, SSH key adder, nftables port toggle, MCP audit
   7. Cardinal SAO         : Live full-spectrum health, counters, readable event stream, and One-Click Recovery (`pacman -Qkk`)
 """
@@ -43,7 +43,7 @@ TABS: List[Tuple[str, str]] = [
     ("connectivity", "Wi-Fi, BT & Audio"),
     ("tasks", "Task & Service"),
     ("proton", "Proton OS"),
-    ("packages", "Aplikasi & Paket"),
+    ("packages", "Applications & Packages"),
     ("server", "Storage & Server"),
     ("cardinal", "Cardinal SAO"),
 ]
@@ -51,15 +51,15 @@ TABS: List[Tuple[str, str]] = [
 # Official Arch Linux [extra] / [core] curated packages
 CURATED_APP_CATALOG: List[Tuple[str, str, str]] = [
     ("Git (Version Control)", "git", "Kontrol versi kode sumber"),
-    ("Docker Engine", "docker", "Container runtime untuk dev & server"),
+    ("Docker Engine", "docker", "Container runtime for dev & server"),
     ("LibreOffice Fresh", "libreoffice-fresh", "Pengolah dokumen, spreadsheet, presentasi"),
     ("VLC Media Player", "vlc", "Pemutar video & audio multi-format"),
     ("GIMP Image Editor", "gimp", "Editor gambar raster"),
-    ("htop System Monitor", "htop", "Monitor proses interaktif"),
-    ("Python Pip", "python-pip", "Pengelola paket Python"),
+    ("htop System Monitor", "htop", "Interactive process monitor"),
+    ("Python Pip", "python-pip", "Python package manager"),
     ("Node.js & npm", "npm", "Runtime JavaScript modern + npm"),
-    ("Tmux Multiplexer", "tmux", "Multiplexer sesi terminal"),
-    ("Rsync Backup Tool", "rsync", "Sinkronisasi & backup berkas cepat"),
+    ("Tmux Multiplexer", "tmux", "Terminal session multiplexer"),
+    ("Rsync Backup Tool", "rsync", "Fast file sync & backup"),
 ]
 
 MANAGED_SERVICES: Tuple[str, ...] = (
@@ -71,7 +71,7 @@ MANAGED_SERVICES: Tuple[str, ...] = (
     "sshd.service",
     "nftables.service",
     "fail2ban.service",
-    "lightdm.service",
+    "sddm.service",
 )
 
 
@@ -92,18 +92,18 @@ def validate_firewall_port(port_str: str) -> Optional[int]:
 def add_ssh_authorized_key(pubkey: str, home_dir: Optional[Path] = None) -> Tuple[bool, str]:
     key = pubkey.strip()
     if not SSH_PUBKEY_RE.match(key):
-        return False, "Format SSH public key tidak valid (harus diawali ssh-ed25519 / ssh-rsa / ecdsa-sha2-*)."
+        return False, "Invalid SSH public key format (must start with ssh-ed25519 / ssh-rsa / ecdsa-sha2-*)."
     base = (home_dir or Path.home()) / ".ssh"
     base.mkdir(parents=True, exist_ok=True)
     os.chmod(base, 0o700)
     auth_file = base / "authorized_keys"
     existing = auth_file.read_text(encoding="utf-8").splitlines() if auth_file.exists() else []
     if key in existing:
-        return True, "SSH public key sudah terdaftar di ~/.ssh/authorized_keys."
+        return True, "SSH public key is already in ~/.ssh/authorized_keys."
     existing.append(key)
     auth_file.write_text("\n".join(existing) + "\n", encoding="utf-8")
     os.chmod(auth_file, 0o600)
-    return True, f"SSH public key berhasil ditambahkan ke {auth_file}."
+    return True, f"SSH public key added to {auth_file}."
 
 
 def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -266,7 +266,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     t_lbl.get_style_context().add_class("hdr")
     hdr.pack_start(t_lbl, True, True, 0)
     btn_admin_term = Gtk.Button(label=">_ Admin Terminal (Root/Wheel)")
-    btn_admin_term.set_tooltip_text("Akses terminal penuh tanpa pembatasan (otoritas tertinggi OS)")
+    btn_admin_term.set_tooltip_text("Unrestricted full terminal access (highest OS authority)")
     btn_admin_term.connect("clicked", lambda *_: subprocess.Popen(["alacritty"]))
     hdr.pack_end(btn_admin_term, False, False, 0)
     root.pack_start(hdr, False, False, 0)
@@ -299,7 +299,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     zram_lbl.set_xalign(0)
     tab1.pack_start(zram_lbl, False, False, 0)
 
-    group_lbl = Gtk.Label(label="Memuat statistik resource per grup aplikasi...")
+    group_lbl = Gtk.Label(label="Loading resource statistics per application group...")
     group_lbl.set_xalign(0)
     tab1.pack_start(group_lbl, False, False, 4)
 
@@ -316,7 +316,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tab1.pack_start(mode_row, False, False, 4)
 
     bright_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    bright_row.pack_start(Gtk.Label(label="Kecerahan Layar:"), False, False, 0)
+    bright_row.pack_start(Gtk.Label(label="Screen Brightness:"), False, False, 0)
     bright_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
     bright_scale.set_value(75)
     bright_scale.connect(
@@ -324,8 +324,11 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         lambda w: subprocess.Popen(["brightnessctl", "set", f"{int(w.get_value())}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
     )
     bright_row.pack_start(bright_scale, True, True, 0)
-    btn_arandr = Gtk.Button(label="Atur Resolusi / Monitor (ARandR)")
-    btn_arandr.connect("clicked", lambda *_: subprocess.Popen(["arandr"]))
+    btn_arandr = Gtk.Button(label="Display Resolution / Monitor (wlr-randr)")
+    btn_arandr.connect(
+        "clicked",
+        lambda *_: subprocess.Popen(["alacritty", "--title", "Monitor", "-e", "sh", "-c", "wlr-randr; echo; echo 'Change: wlr-randr --output NAME --mode 1366x768'; exec $SHELL"]),
+    )
     bright_row.pack_start(btn_arandr, False, False, 0)
     tab1.pack_start(bright_row, False, False, 4)
 
@@ -347,7 +350,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     # =========================================================================
     tab2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
 
-    w_hdr = Gtk.Label(label="WI-FI & JARINGAN (NetworkManager)")
+    w_hdr = Gtk.Label(label="WI-FI & NETWORK (NetworkManager)")
     w_hdr.get_style_context().add_class("sec")
     w_hdr.set_xalign(0)
     tab2.pack_start(w_hdr, False, False, 0)
@@ -362,7 +365,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tab2.pack_start(wifi_scroll, False, True, 0)
 
     def scan_wifi(*_a) -> None:
-        set_status("Memindai jaringan Wi-Fi...")
+        set_status("Scanning Wi-Fi networks...")
 
         def _work() -> None:
             rows: List[Tuple[str, str, str, str]] = []
@@ -375,7 +378,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
                 for line in out.splitlines():
                     parts = line.split(":")
                     if len(parts) >= 4 and parts[0]:
-                        rows.append((parts[0], f"{parts[1]}%", parts[2] or "Open", "Aktif" if parts[3] == "yes" else "-"))
+                        rows.append((parts[0], f"{parts[1]}%", parts[2] or "Open", "Active" if parts[3] == "yes" else "-"))
             except Exception:
                 pass
 
@@ -383,7 +386,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
                 wifi_store.clear()
                 for r in rows[:20]:
                     wifi_store.append(list(r))
-                status_banner.set_text(f"Ditemukan {len(rows)} jaringan Wi-Fi.")
+                status_banner.set_text(f"Ditemukan {len(rows)} Wi-Fi networks.")
                 return False
 
             GLib.idle_add(_apply)
@@ -393,15 +396,15 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     def connect_selected_wifi(*_a) -> None:
         sel = wifi_view.get_selection().get_selected()
         if not sel or sel[1] is None:
-            set_status("Pilih SSID Wi-Fi terlebih dahulu.")
+            set_status("Select a Wi-Fi SSID first.")
             return
         ssid = wifi_store[sel[1]][0]
-        dlg = Gtk.Dialog(title=f"Hubungkan ke {ssid}", transient_for=win, flags=0)
+        dlg = Gtk.Dialog(title=f"Connect to {ssid}", transient_for=win, flags=0)
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
         box = dlg.get_content_area()
         pwd = Gtk.Entry()
         pwd.set_visibility(False)
-        pwd.set_placeholder_text("Kata sandi Wi-Fi (kosongkan jika Open)...")
+        pwd.set_placeholder_text("Wi-Fi password (leave empty if open)...")
         box.add(Gtk.Label(label=f"SSID: {ssid}"))
         box.add(pwd)
         dlg.show_all()
@@ -410,18 +413,18 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             argv = ["nmcli", "dev", "wifi", "connect", ssid]
             if pw_val:
                 argv.extend(["password", pw_val])
-            set_status(f"Menghubungkan ke {ssid}...")
+            set_status(f"Connecting to {ssid}...")
             run_async_argv(
                 argv,
                 lambda line: set_status(f"Wi-Fi: {line}"),
-                lambda rc: set_status(f"Wi-Fi {ssid}: {'Terhubung' if rc == 0 else 'Gagal terhubung'}"),
+                lambda rc: set_status(f"Wi-Fi {ssid}: {'Connected' if rc == 0 else 'Connection failed'}"),
             )
         dlg.destroy()
 
     wifi_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     for lbl, fn in (
         ("Scan Wi-Fi", scan_wifi),
-        ("Hubungkan SSID", connect_selected_wifi),
+        ("Connect SSID", connect_selected_wifi),
         ("Wi-Fi ON", lambda *_: subprocess.Popen(["nmcli", "radio", "wifi", "on"])),
         ("Wi-Fi OFF", lambda *_: subprocess.Popen(["nmcli", "radio", "wifi", "off"])),
         ("VPN / IP Lanjutan", lambda *_: subprocess.Popen(["nm-connection-editor"])),
@@ -440,7 +443,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     for lbl, cmd in (
         ("Bluetooth ON", ["bluetoothctl", "power", "on"]),
         ("Bluetooth OFF", ["bluetoothctl", "power", "off"]),
-        ("Buka Bluetooth Manager (Blueman)", ["blueman-manager"]),
+        ("Open Bluetooth Manager (Blueman)", ["blueman-manager"]),
     ):
         b = Gtk.Button(label=lbl)
         b.connect("clicked", lambda _w, c=cmd, l=lbl: (subprocess.Popen(c), set_status(f"Bluetooth: {l}")))
@@ -471,7 +474,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     mic_row.pack_start(mic_scale, True, True, 0)
     btn_mute_mic = Gtk.Button(label="Mute Mic")
     btn_mute_mic.connect("clicked", lambda *_: subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]))
-    btn_pavu = Gtk.Button(label="Mixer Per-Aplikasi (pavucontrol)")
+    btn_pavu = Gtk.Button(label="Per-Application Mixer (pavucontrol)")
     btn_pavu.connect("clicked", lambda *_: subprocess.Popen(["pavucontrol"]))
     mic_row.pack_start(btn_mute_mic, False, False, 0)
     mic_row.pack_start(btn_pavu, False, False, 0)
@@ -485,7 +488,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
 
     proc_store = Gtk.ListStore(int, str, str, str)
     proc_view = Gtk.TreeView(model=proc_store)
-    for i, col_title in enumerate(("PID", "Proses", "CPU%", "RAM (MB)")):
+    for i, col_title in enumerate(("PID", "Process", "CPU%", "RAM (MB)")):
         proc_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
     proc_scroll = Gtk.ScrolledWindow()
     proc_scroll.set_min_content_height(170)
@@ -500,7 +503,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     def signal_selected_proc(sig: int) -> None:
         sel = proc_view.get_selection().get_selected()
         if not sel or sel[1] is None:
-            set_status("Pilih proses pada tabel terlebih dahulu.")
+            set_status("Select a process in the table first.")
             return
         pid, name = proc_store[sel[1]][0], proc_store[sel[1]][1]
         if name.lower() in UNSAVED_DATA_EDITORS:
@@ -511,23 +514,23 @@ def launch_gui(initial_tab: str = "monitor") -> int:
                 buttons=Gtk.ButtonsType.YES_NO,
                 text=f"Peringatan Unsaved-Data Whitelist: '{name}' (PID {pid})",
             )
-            md.format_secondary_text("Aplikasi ini kemungkinan memiliki dokumen belum tersimpan. Tetap hentikan?")
+            md.format_secondary_text("This application may have unsaved documents. Stop it anyway?")
             ans = md.run()
             md.destroy()
             if ans != Gtk.ResponseType.YES:
                 return
         try:
             os.kill(pid, sig)
-            set_status(f"Sinyal {sig} dikirim ke {name} (PID {pid}).")
+            set_status(f"Signal {sig} sent to {name} (PID {pid}).")
             refresh_tasks()
         except PermissionError:
-            set_status(f"Izin ditolak untuk menghentikan PID {pid} ({name}).")
+            set_status(f"Permission denied stopping PID {pid} ({name}).")
         except ProcessLookupError:
             refresh_tasks()
 
     proc_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     for lbl, fn in (
-        ("Refresh Proses", refresh_tasks),
+        ("Refresh Processes", refresh_tasks),
         ("Akhiri Halus (SIGTERM)", lambda *_: signal_selected_proc(signal.SIGTERM)),
         ("Paksa Henti (SIGKILL)", lambda *_: signal_selected_proc(signal.SIGKILL)),
         ("Freeze Background Slice", lambda *_: set_status(str(query_cardinal({"cmd": "freeze", "slice": "closure-background.slice"})))),
@@ -554,11 +557,11 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         unit = svc_combo.get_active_text()
         if not unit:
             return
-        set_status(f"Menjalankan systemctl {action} {unit}...")
+        set_status(f"Running systemctl {action} {unit}...")
         run_async_argv(
             ["pkexec", "/usr/bin/systemctl", action, unit],
             lambda line: set_status(f"{unit}: {line}"),
-            lambda rc: set_status(f"systemctl {action} {unit}: {'BERHASIL' if rc == 0 else f'GAGAL ({rc})'}"),
+            lambda rc: set_status(f"systemctl {action} {unit}: {'SUCCEEDED' if rc == 0 else f'FAILED ({rc})'}"),
         )
 
     for lbl, act in (("Start", "start"), ("Stop", "stop"), ("Restart", "restart")):
@@ -569,7 +572,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tabs.append_page(tab3, Gtk.Label(label=TABS[2][1]))
 
     # =========================================================================
-    # TAB 4: Subsistem Proton Terintegrasi (Update Terpisah dari OS)
+    # TAB 4: Integrated Proton subsystem (updated separately from the OS)
     # =========================================================================
     tab4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
     proton_info_lbl = Gtk.Label(label="Membaca status subsistem Proton terintegrasi...")
@@ -580,7 +583,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     upd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     for label, subcmd in (
         ("Cek Update Proton", ["/usr/local/bin/closure-proton-update", "check"]),
-        ("Perbarui Proton (Independen)", ["pkexec", "/usr/local/bin/closure-proton-update", "update"]),
+        ("Update Proton (independent)", ["pkexec", "/usr/local/bin/closure-proton-update", "update"]),
         ("Rollback Proton", ["pkexec", "/usr/local/bin/closure-proton-update", "rollback"]),
     ):
         b = Gtk.Button(label=label)
@@ -624,16 +627,16 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             )
             set_status(f"Prefix Proton '{name}' tersimpan.")
         except Exception as exc:
-            set_status(f"Gagal simpan prefix: {exc}")
+            set_status(f"Failed to save prefix: {exc}")
 
     def launch_exe_dialog(*_a) -> None:
-        dlg = Gtk.FileChooserDialog(title="Pilih Aplikasi Windows (.exe)", parent=win, action=Gtk.FileChooserAction.OPEN)
+        dlg = Gtk.FileChooserDialog(title="Choose a Windows Application (.exe)", parent=win, action=Gtk.FileChooserAction.OPEN)
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         if dlg.run() == Gtk.ResponseType.OK:
             exe = dlg.get_filename()
             name = pfx_entry.get_text().strip() or "default"
             subprocess.Popen(["closure-proton", "--prefix", name, exe])
-            set_status(f"Menjalankan {Path(exe).name} di prefix Proton '{name}'")
+            set_status(f"Running {Path(exe).name} in Proton prefix '{name}'")
         dlg.destroy()
 
     def heal_selected_prefix(*_a) -> None:
@@ -645,8 +648,8 @@ def launch_gui(initial_tab: str = "monitor") -> int:
 
     pfx_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     for lbl, fn in (
-        ("Simpan / Buat Prefix", save_prefix_opts),
-        ("Jalankan .exe di Prefix", launch_exe_dialog),
+        ("Save / Create Prefix", save_prefix_opts),
+        ("Run .exe in Prefix", launch_exe_dialog),
         ("One-Click Heal Prefix", heal_selected_prefix),
     ):
         b = Gtk.Button(label=lbl)
@@ -662,26 +665,26 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     tabs.append_page(tab4, Gtk.Label(label=TABS[3][1]))
 
     # =========================================================================
-    # TAB 5: Aplikasi & Paket Arch Linux (pacman GUI + Streaming Output)
+    # TAB 5: Applications & Arch Packages (pacman GUI + Streaming Output)
     # =========================================================================
     tab5 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
     pkg_console_buf = Gtk.TextBuffer()
 
     top_pkg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     pkg_entry = Gtk.Entry()
-    pkg_entry.set_placeholder_text("Cari atau masukkan nama paket Arch (mis. git, vlc, docker, libreoffice-fresh)...")
+    pkg_entry.set_placeholder_text("Search or enter an Arch package name (e.g. git, vlc, docker, libreoffice-fresh)...")
     top_pkg.pack_start(pkg_entry, True, True, 0)
 
     def run_pacman_action(verb: str, pkg_name: str = "") -> None:
         if verb == "install":
             if not validate_package_name(pkg_name):
-                set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
+                set_status(f"Invalid Arch package name: '{pkg_name}'.")
                 return
             # Full sync + upgrade prevents partial-upgrade breakage on Arch and works on fresh Live ISO
             argv = ["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm", "--needed", pkg_name]
         elif verb == "remove":
             if not validate_package_name(pkg_name):
-                set_status(f"Nama paket Arch tidak valid: '{pkg_name}'.")
+                set_status(f"Invalid Arch package name: '{pkg_name}'.")
                 return
             argv = ["pkexec", "/usr/bin/pacman", "-Rns", "--noconfirm", pkg_name]
         elif verb == "search":
@@ -701,11 +704,11 @@ def launch_gui(initial_tab: str = "monitor") -> int:
             lambda rc: set_status(f"Selesai pacman {verb} {pkg_name} (rc={rc})"),
         )
 
-    for lbl, verb in (("Cari", "search"), ("Pasang", "install"), ("Hapus", "remove")):
+    for lbl, verb in (("Search", "search"), ("Pasang", "install"), ("Remove", "remove")):
         b = Gtk.Button(label=lbl)
         b.connect("clicked", lambda _w, v=verb: run_pacman_action(v, pkg_entry.get_text().strip()))
         top_pkg.pack_start(b, False, False, 0)
-    btn_upd_os = Gtk.Button(label="Update OS pacman -Syu (Terpisah dari Proton)")
+    btn_upd_os = Gtk.Button(label="Update OS pacman -Syu (separate from Proton)")
     btn_upd_os.connect("clicked", lambda *_: run_pacman_action("update_os"))
     top_pkg.pack_start(btn_upd_os, False, False, 0)
     tab5.pack_start(top_pkg, False, False, 0)
@@ -713,7 +716,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     cat_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
     for idx, (title, pkg, tip) in enumerate(CURATED_APP_CATALOG):
         b = Gtk.Button(label=f"+ {title}")
-        b.set_tooltip_text(f"{tip} (paket Arch: {pkg})")
+        b.set_tooltip_text(f"{tip} (Arch package: {pkg})")
         b.connect("clicked", lambda _w, p=pkg: run_pacman_action("install", p))
         cat_grid.attach(b, idx % 2, idx // 2, 1, 1)
     tab5.pack_start(cat_grid, False, False, 4)
@@ -748,7 +751,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     def disk_action(verb: str) -> None:
         sel = disk_view.get_selection().get_selected()
         if not sel or sel[1] is None:
-            set_status("Pilih partisi/USB terlebih dahulu.")
+            set_status("Select a partition/USB first.")
             return
         dev = disk_store[sel[1]][0]
         argv = ["udisksctl", verb, "-b", dev]
@@ -759,7 +762,7 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         ("Refresh Storage/USB", refresh_disks),
         ("Mount Partisi/USB", lambda *_: disk_action("mount")),
         ("Safe Eject / Unmount", lambda *_: disk_action("unmount")),
-        ("Install Closure OS ke SSD (GUI)", lambda *_: subprocess.Popen(["closure-installer-gui"])),
+        ("Install Closure OS to SSD (GUI)", lambda *_: subprocess.Popen(["closure-installer-gui"])),
     ):
         b = Gtk.Button(label=lbl)
         b.connect("clicked", fn)
@@ -783,13 +786,13 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         else:
             p = validate_firewall_port(port_entry.get_text())
             if p is None:
-                set_status("Port tidak valid atau diblokir (port 7878 MCP tidak boleh dibuka ke publik).")
+                set_status("Invalid or blocked port (MCP port 7878 must not be public).")
                 return
             argv = ["pkexec", "/usr/libexec/closure-os/closure-firewall-helper", action, "tcp", str(p)]
         run_async_argv(argv, lambda l: append_console(srv_log_buf, l), lambda rc: set_status(f"Firewall {action} selesai (rc={rc})"))
 
     def open_ssh_key_dialog(*_a) -> None:
-        dlg = Gtk.Dialog(title="Tambah SSH Public Key", transient_for=win, flags=0)
+        dlg = Gtk.Dialog(title="Add SSH Public Key", transient_for=win, flags=0)
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
         box = dlg.get_content_area()
         key_entry = Gtk.Entry()
@@ -807,13 +810,13 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     def load_mcp_audit(*_a) -> None:
         if MCP_AUDIT_LOG.exists():
             lines = MCP_AUDIT_LOG.read_text(encoding="utf-8", errors="ignore").splitlines()[-25:]
-            srv_log_buf.set_text("\n".join(lines) or "Log audit MCP kosong.")
+            srv_log_buf.set_text("\n".join(lines) or "MCP audit log is empty.")
         else:
-            srv_log_buf.set_text("Log audit /var/log/closure-agentd-audit.jsonl belum ada.")
+            srv_log_buf.set_text("Log audit /var/log/closure-agentd-audit.jsonl does not exist yet.")
 
     for lbl, fn in (
-        ("Buka Port", lambda *_: run_fw("allow")),
-        ("Tutup Port", lambda *_: run_fw("deny")),
+        ("Open Port", lambda *_: run_fw("allow")),
+        ("Close Port", lambda *_: run_fw("deny")),
         ("Lihat Ruleset", lambda *_: run_fw("list")),
         ("+ SSH Key", open_ssh_key_dialog),
         ("Audit Log MCP", load_mcp_audit),
@@ -842,8 +845,8 @@ def launch_gui(initial_tab: str = "monitor") -> int:
     for label, payload in (
         ("Heal Cache OS/App", {"cmd": "heal", "fault_type": "cache", "target": "core"}),
         ("Verifikasi Core SHA-256", {"cmd": "verify_integrity"}),
-        ("Verifikasi Paket (pacman -Qkk)", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
-        ("Pulihkan TopBar/Dock UI", {"cmd": "heal", "fault_type": "ui", "target": "closure_dock.py"}),
+        ("Verify Packages (pacman -Qkk)", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
+        ("Recover Shell UI (Dock/HUD)", {"cmd": "heal", "fault_type": "ui", "target": "quickshell"}),
     ):
         b = Gtk.Button(label=label)
         b.connect("clicked", lambda _w, p=payload, l=label: set_status(f"{l} -> {json.dumps(query_cardinal(p))[:120]}"))
@@ -892,17 +895,17 @@ def launch_gui(initial_tab: str = "monitor") -> int:
                     zram_lbl.set_text(z_txt)
                     if groups:
                         lines = [f"  • {k}: {v:.1f} MB" for k, v in groups.items()]
-                        group_lbl.set_text("Penggunaan RAM per Grup Aplikasi:\n" + "\n".join(lines))
+                        group_lbl.set_text("RAM Usage per Application Group:\n" + "\n".join(lines))
                     if p_txt:
                         proton_info_lbl.set_text(p_txt)
                     cnt = st.get("counters", {})
                     cardinal_hdr.set_text(
                         f"Status: {st.get('status')} | Gaming Freeze: {st.get('gaming_mode', False)} | "
                         f"Total Heal: {cnt.get('total_recoveries', 0)} (Core:{cnt.get('core_recoveries', 0)} "
-                        f"UI:{cnt.get('ui_recoveries', 0)} App:{cnt.get('app_recoveries', 0)} Proton:{cnt.get('proton_recoveries', 0)})"
+                        f"UI:{cnt.get('ui_recoveries', 0)} App:{cnt.get('app_recoveries', 0)})"
                     )
                     events = st.get("recent_events", [])
-                    log_text = "\n".join(json.dumps(e) for e in reversed(events)) or "Belum ada anomali — seluruh subsistem optimal."
+                    log_text = "\n".join(json.dumps(e) for e in reversed(events)) or "No anomalies yet — all subsystems nominal."
                     log_view.get_buffer().set_text(log_text)
                     return False
 

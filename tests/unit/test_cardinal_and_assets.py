@@ -34,14 +34,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from auth import closure_greeter
+from auth import closure_auth_check
 from cardinal.config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
     FULL_SPECTRUM_SELF_HEALING,
     PACKAGE_SELF_HEALING,
-    PROTON_PREFIX_SELF_HEALING,
     UI_LAYER_SELF_HEALING,
+    WINE_PROTON_AUTORECOVERY,
     is_proton_target,
     is_unsaved_data_protected,
 )
@@ -57,7 +57,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
     """Static bug gate & Arch Linux Minimal migration contract verification."""
 
     def test_all_python_files_compile_cleanly(self) -> None:
-        py_files = [p for p in ROOT.rglob("*.py") if "generated_assets" not in str(p)]
+        py_files = [p for p in ROOT.rglob("*.py") if ".git" not in p.parts]
         self.assertGreaterEqual(len(py_files), 15)
         for p in py_files:
             py_compile.compile(str(p), doraise=True)
@@ -91,18 +91,23 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
         self.assertTrue((ROOT / "config" / "systemd" / "closure-firstboot-init.service").exists())
 
         fb_script = (ROOT / "src" / "system" / "firstboot_init.sh").read_text(encoding="utf-8")
-        self.assertIn("groupadd -f autologin", fb_script)
-        self.assertIn("wheel,autologin", fb_script)
+        self.assertIn("wheel", fb_script)
+        self.assertIn("closure.autologin=1", fb_script)  # autologin only for E2E orchestration
 
         build_sh = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
         for token in (
             "linux.preset",
-            "linux-zen.preset",
-            "archiso_sys.cfg",
+            "archiso/profiledef.sh",
+            "archiso/airootfs",
             "firstboot-init.sh",
             "CLOSURE_BUNDLE_GE_PROTON",
         ):
             self.assertIn(token, build_sh)
+
+        self.assertTrue((ROOT / "archiso" / "airootfs" / "etc" / "mkinitcpio.d" / "linux-zen.preset").exists())
+        self.assertTrue((ROOT / "archiso" / "syslinux" / "archiso_sys.cfg").exists())
+        profiledef = (ROOT / "archiso" / "profiledef.sh").read_text(encoding="utf-8")
+        self.assertIn("bootmodes=('bios.syslinux' 'uefi.grub')", profiledef)
 
         os_rel = (ROOT / "os-release" / "closure-os.conf").read_text(encoding="utf-8")
         self.assertIn("ID_LIKE=arch", os_rel)
@@ -111,21 +116,24 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
         for sec in ("[core]", "[extra]", "[multilib]"):
             self.assertIn(sec, pacman_conf)
 
-        lightdm = (ROOT / "config" / "lightdm" / "lightdm.conf").read_text(encoding="utf-8")
-        self.assertIn("session-wrapper=/etc/lightdm/Xsession", lightdm)
+        sddm = (ROOT / "archiso" / "airootfs" / "etc" / "sddm.conf.d" / "10-closure.conf").read_text(encoding="utf-8")
+        self.assertIn("Current=prts-crimson", sddm)
+        self.assertNotIn("Autologin", sddm)  # the login screen must be shown
+        self.assertFalse((ROOT / "config" / "lightdm").exists())
+        self.assertFalse((ROOT / "config" / "i3").exists())
 
-        greeter_src = (ROOT / "src" / "auth" / "closure_greeter.py").read_text(encoding="utf-8")
-        self.assertNotIn("import spwd", greeter_src)
-        self.assertNotIn("import crypt", greeter_src)
-        self.assertTrue(callable(closure_greeter.verify_unix_credentials))
+        auth_src = (ROOT / "src" / "auth" / "closure_auth_check.py").read_text(encoding="utf-8")
+        self.assertNotIn("import spwd", auth_src)
+        self.assertNotIn("import crypt", auth_src)
+        self.assertTrue(callable(closure_auth_check.verify_unix_credentials))
         self.assertTrue(callable(closure_wine_runner.detect_runtime_capabilities))
 
         pkgs = {
             line.strip()
-            for line in (ROOT / "build" / "packages.list").read_text(encoding="utf-8").splitlines()
+            for line in (ROOT / "archiso" / "packages.x86_64").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         }
-        for obsolete_debian_pkg in ("zram-tools", "linux-image-amd64", "lxpolkit", "firefox-esr", "openssh-server"):
+        for obsolete_debian_pkg in ("zram-tools", "linux-image-amd64", "lxpolkit", "firefox-esr", "openssh-server", "lightdm", "i3-wm", "picom", "rofi", "arandr", "xdotool"):
             self.assertNotIn(obsolete_debian_pkg, pkgs)
         for required_arch_pkg in (
             "base",
@@ -140,7 +148,16 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
             "network-manager-applet",
             "blueman",
             "pavucontrol",
-            "arandr",
+            "labwc",
+            "quickshell",
+            "sddm",
+            "swaybg",
+            "swaylock",
+            "wtype",
+            "xorg-xwayland",
+            "plymouth",
+            "os-prober",
+            "code",
             "brightnessctl",
             "udisks2",
             "gvfs",
@@ -156,51 +173,235 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
 
 
 class TestClosureAssetsAndBranding(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        subprocess.run([sys.executable, str(ROOT / "scripts" / "generate_assets.py")], check=True)
+    """PRTS-Crimson assets from scripts/prepare-assets.py (committed) plus the locked repo layout."""
 
-    def test_official_logo_svgs_and_pngs(self) -> None:
-        self.assertTrue((ROOT / "assets" / "logo" / "closure-logo.svg").exists())
-        self.assertTrue((ROOT / "assets" / "logo" / "closure-logo-taskbar.svg").exists())
-        icons_dir = ROOT / "build" / "generated_assets" / "icons"
-        for sz in (16, 32, 48, 64, 128, 256, 512):
-            self.assertTrue((icons_dir / f"closure-logo-{sz}.png").exists())
-            self.assertTrue((icons_dir / f"closure-logo-taskbar-{sz}.png").exists())
+    def test_repo_layout_matches_locked_structure(self) -> None:
+        for rel in (
+            "assets/wallpapers/prts-wireframe-red.png",
+            "assets/wallpapers/prts-obsidian-emblem.png",
+            "assets/sprites/act1_launch.png",
+            "assets/sprites/act2_victoria.png",
+            "assets/sprites/act3_prts.png",
+            "assets/icons",
+            "assets/plymouth",
+            "themes/grub-prts-crimson/theme.txt",
+            "themes/plymouth-prts-crimson/prts-crimson.plymouth",
+            "themes/plymouth-prts-crimson/prts-crimson.script",
+            "themes/sddm-prts-crimson/Main.qml",
+            "themes/sddm-prts-crimson/metadata.desktop",
+            "themes/sddm-prts-crimson/theme.conf",
+            "themes/labwc-prts-crimson/rc.xml",
+            "themes/labwc-prts-crimson/autostart",
+            "themes/labwc-prts-crimson/themerc",
+            "shell/shell.qml",
+            "shell/Theme.qml",
+            "shell/modules/Dock.qml",
+            "shell/modules/Hud.qml",
+            "shell/modules/Companion.qml",
+            "shell/modules/Launcher.qml",
+            "shell/scripts/sysinfo.sh",
+            "installer/install-closure-os.sh",
+            "archiso/profiledef.sh",
+            "archiso/packages.x86_64",
+            "archiso/grub/grub.cfg",
+            "archiso/airootfs",
+            "scripts/prepare-assets.py",
+            "scripts/test-vm.sh",
+        ):
+            self.assertTrue((ROOT / rel).exists(), f"Locked repo layout: {rel} is missing")
 
-    def test_separate_desktop_and_auth_backgrounds(self) -> None:
-        bg_dir = ROOT / "build" / "generated_assets" / "bg"
-        desk = bg_dir / "desktop-default.png"
-        auth = bg_dir / "auth-geometric-red.png"
-        self.assertTrue(desk.exists() and auth.exists())
-        self.assertNotEqual(desk.read_bytes(), auth.read_bytes())
+    def test_sprites_are_transparent_cutouts_about_450px(self) -> None:
+        from PIL import Image
 
-    def test_six_boot_stages_and_plymouth_script(self) -> None:
-        ply_dir = ROOT / "build" / "generated_assets" / "plymouth"
-        expected = [
-            "stage-01-init-slash.png",
-            "stage-02-init-emblem.png",
-            "stage-03-loading.png",
-            "stage-04-reveal-starburst.png",
-            "stage-05-reveal-wide.png",
-            "stage-06-handoff-desktop.png",
-        ]
-        for fname in expected:
-            self.assertTrue((ply_dir / fname).exists(), f"Missing boot stage: {fname}")
-        script = (ROOT / "plymouth" / "closure-boot" / "closure-boot.script").read_text(encoding="utf-8")
-        for fname in expected:
-            self.assertIn(fname, script)
+        for name in ("act1_launch", "act2_victoria", "act3_prts"):
+            im = Image.open(ROOT / "assets" / "sprites" / f"{name}.png")
+            self.assertEqual(im.mode, "RGBA")
+            self.assertEqual(im.height, 450)
+            alpha = im.getchannel("A")
+            self.assertEqual(alpha.getpixel((0, 0)), 0, f"{name}: corner must be transparent")
+            lo, hi = alpha.getextrema()
+            self.assertEqual((lo, hi), (0, 255))
 
-    def test_characters_and_oktordus_assets(self) -> None:
-        cdir = ROOT / "build" / "generated_assets" / "characters"
-        for fname in ("closure-act1.png", "closure-act2.png", "closure-act3.png", "oktordus.png"):
-            self.assertTrue((cdir / fname).exists())
+    def test_wallpapers_resolutions_and_distinct_content(self) -> None:
+        from PIL import Image
+
+        wdir = ROOT / "assets" / "wallpapers"
+        for stem in ("prts-wireframe-red", "prts-obsidian-emblem"):
+            self.assertEqual(Image.open(wdir / f"{stem}.png").size, (1920, 1080))
+            self.assertEqual(Image.open(wdir / f"{stem}-1366x768.png").size, (1366, 768))
+        self.assertNotEqual((wdir / "prts-wireframe-red.png").read_bytes(), (wdir / "prts-obsidian-emblem.png").read_bytes())
+
+    def test_icons_dock_six_plus_emblem_svgs_are_valid(self) -> None:
+        idir = ROOT / "assets" / "icons"
+        for name in ("terminal", "browser", "files", "code", "settings", "power", "closure-emblem", "closure-mark"):
+            ET.parse(idir / f"{name}.svg")
+        for sz in (48, 128, 256):
+            self.assertTrue((idir / f"closure-emblem-{sz}.png").exists())
+
+    def test_plymouth_script_uses_only_existing_sprites_and_has_three_phases(self) -> None:
+        script = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.script").read_text(encoding="utf-8")
+        import re
+
+        for fname in set(re.findall(r'"([\w-]+\.png)"', script)):
+            self.assertTrue((ROOT / "assets" / "plymouth" / fname).exists(), f"Plymouth sprite is missing: {fname}")
+        for i in range(8):
+            self.assertTrue((ROOT / "assets" / "plymouth" / f"reveal-spoke-{i}.png").exists())
+        for i in range(6):
+            self.assertTrue((ROOT / "assets" / "plymouth" / f"reveal-shard-{i}.png").exists())
+        self.assertNotIn(".Rotate(", script)  # Plymouth clips rotated images
+        for marker in ("Phase 1", "Phase 2", "Phase 3", "SetRefreshFunction", "SetBootProgressFunction", "SetQuitFunction"):
+            self.assertIn(marker, script)
+        self.assertEqual(script.count("{"), script.count("}"))
+        self.assertEqual(script.count("("), script.count(")"))
+        ply = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.plymouth").read_text(encoding="utf-8")
+        self.assertIn("ModuleName=script", ply)
+        self.assertIn("prts-crimson.script", ply)
+        conf = (ROOT / "archiso" / "airootfs" / "etc" / "plymouth" / "plymouthd.conf").read_text(encoding="utf-8")
+        self.assertIn("Theme=prts-crimson", conf)
+
+    def test_grub_theme_fonts_and_background(self) -> None:
+        tdir = ROOT / "themes" / "grub-prts-crimson"
+        theme = (tdir / "theme.txt").read_text(encoding="utf-8")
+        self.assertIn('desktop-image: "background.png"', theme)
+        import re
+
+        font_names = set(re.findall(r'font = "([^"]+)"', theme)) | set(re.findall(r'terminal-font: "([^"]+)"', theme))
+        pf2_names = set()
+        for f in tdir.glob("*.pf2"):
+            raw = f.read_bytes()
+            idx = raw.index(b"NAME")
+            ln = int.from_bytes(raw[idx + 4 : idx + 8], "big")
+            pf2_names.add(raw[idx + 8 : idx + 8 + ln].decode("latin-1").rstrip("\x00"))
+        self.assertTrue(font_names)
+        for name in font_names:
+            self.assertIn(name, pf2_names, f"GRUB font '{name}' not found in the .pf2 files")
+        for pix in ("select_c.png", "select_w.png", "select_e.png", "background.png"):
+            self.assertTrue((tdir / pix).exists())
+        cfg = (ROOT / "archiso" / "grub" / "grub.cfg").read_text(encoding="utf-8")
+        self.assertIn("set theme=/boot/grub/themes/prts-crimson/theme.txt", cfg)
+        self.assertIn("loadfont", cfg)
+
+
+class TestLabwcQuickshellSddmStack(unittest.TestCase):
+    """Wayland UI stack contract: labwc rc.xml, themerc, Quickshell QML, SDDM theme, sysinfo & closure-ws."""
+
+    def test_labwc_rc_xml_workspaces_gaps_and_keybinds(self) -> None:
+        tree = ET.parse(ROOT / "themes" / "labwc-prts-crimson" / "rc.xml")
+        root = tree.getroot()
+        self.assertEqual(root.find("desktops").attrib["number"], "5")
+        names = [n.text for n in root.findall("desktops/names/name")]
+        self.assertEqual(names, ["0", "1", "2", "3", "4"])
+        self.assertEqual(root.find("core/gap").text, "10")
+        self.assertEqual(root.find("theme/name").text, "prts-crimson")
+        keys = {kb.attrib["key"] for kb in root.findall("keyboard/keybind")}
+        for k in ("W-Return", "W-space", "W-l", "W-0", "W-4", "W-Left", "XF86AudioRaiseVolume", "XF86MonBrightnessUp"):
+            self.assertIn(k, keys)
+        cmds = " ".join(a.attrib.get("command", "") for a in root.iter("action"))
+        self.assertIn("closure-ws set 0", cmds)
+        self.assertIn("qs -c prts ipc call launcher toggle", cmds)
+        ET.parse(ROOT / "themes" / "labwc-prts-crimson" / "menu.xml")
+
+    def test_labwc_theme_palette_and_autostart(self) -> None:
+        themerc = (ROOT / "themes" / "labwc-prts-crimson" / "themerc").read_text(encoding="utf-8")
+        self.assertIn("window.active.border.color: #e60026", themerc)
+        self.assertIn("border.width: 2", themerc)
+        autostart = (ROOT / "themes" / "labwc-prts-crimson" / "autostart").read_text(encoding="utf-8")
+        for token in ("swaybg", "qs -c prts", "dunst", "polkit-gnome-authentication-agent-1", "nm-applet"):
+            self.assertIn(token, autostart)
+        self.assertNotIn("i3", autostart.split())
+
+    def test_quickshell_entrypoint_loads_four_modules_and_tokens(self) -> None:
+        shell = (ROOT / "shell" / "shell.qml").read_text(encoding="utf-8")
+        for module in ("Dock {}", "Hud {}", "Companion {}", "Launcher {}"):
+            self.assertIn(module, shell)
+        theme = (ROOT / "shell" / "Theme.qml").read_text(encoding="utf-8")
+        for token in ("pragma Singleton", "#e60026", "#ff1a3c", "#0b0b0b", "#a0a0a0", "#ffffff"):
+            self.assertIn(token, theme)
+        launcher = (ROOT / "shell" / "modules" / "Launcher.qml").read_text(encoding="utf-8")
+        for cat in ("Applications", "Desktop", "Settings", "Programs"):
+            self.assertIn(cat, launcher)
+        self.assertIn('target: "launcher"', launcher)
+        dock = (ROOT / "shell" / "modules" / "Dock.qml").read_text(encoding="utf-8")
+        for icon in ("terminal.svg", "browser.svg", "files.svg", "code.svg", "settings.svg", "power.svg"):
+            self.assertIn(icon, dock)
+        hud = (ROOT / "shell" / "modules" / "Hud.qml").read_text(encoding="utf-8")
+        for token in ("SysInfo.cpu", "SysInfo.ram", "SysInfo.bat", "SysInfo.workspace", "model: 5"):
+            self.assertIn(token, hud)
+        for icon in ("terminal", "browser", "files", "code", "settings", "power"):
+            self.assertTrue((ROOT / "assets" / "icons" / f"{icon}.svg").exists())
+
+    def test_qml_files_have_balanced_braces(self) -> None:
+        for qml in list((ROOT / "shell").rglob("*.qml")) + list((ROOT / "themes").rglob("*.qml")):
+            text = qml.read_text(encoding="utf-8")
+            self.assertEqual(text.count("{"), text.count("}"), f"Unbalanced braces: {qml}")
+            self.assertEqual(text.count("["), text.count("]"), f"Unbalanced brackets: {qml}")
+
+    def test_sddm_theme_contract(self) -> None:
+        d = ROOT / "themes" / "sddm-prts-crimson"
+        meta = (d / "metadata.desktop").read_text(encoding="utf-8")
+        for token in ("MainScript=Main.qml", "ConfigFile=theme.conf", "QTVersion=6", "Theme-Id=prts-crimson"):
+            self.assertIn(token, meta)
+        main = (d / "Main.qml").read_text(encoding="utf-8")
+        for token in ("sddm.login(", "onLoginFailed", "userModel", "sessionModel", "sddm.powerOff()", "echoMode: TextInput.Password"):
+            self.assertIn(token, main)
+        self.assertNotIn("SddmComponents", main)  # not available in Qt6
+        conf = (d / "theme.conf").read_text(encoding="utf-8")
+        self.assertIn("accent=#e60026", conf)
+
+    def test_sysinfo_script_emits_valid_json_line(self) -> None:
+        script = ROOT / "shell" / "scripts" / "sysinfo.sh"
+        proc = subprocess.Popen(["sh", str(script), "1"], stdout=subprocess.PIPE, text=True)
+        try:
+            line = proc.stdout.readline()  # type: ignore[union-attr]
+        finally:
+            proc.kill()
+            proc.wait()
+        data = json.loads(line)
+        for key in ("cpu", "ram", "net", "sig", "bat", "vol", "bt", "psi", "zram", "cardinal", "gaming", "rec"):
+            self.assertIn(key, data)
+        self.assertTrue(0 <= data["ram"] <= 100)
+
+    def test_closure_ws_state_tracking(self) -> None:
+        script = str(ROOT / "shell" / "scripts" / "closure-ws")
+        with tempfile.TemporaryDirectory() as td:
+            env = {**os.environ, "XDG_RUNTIME_DIR": td}
+
+            def run(*args: str) -> str:
+                return subprocess.run(["sh", script, *args], env=env, capture_output=True, text=True).stdout.strip()
+
+            self.assertEqual(run("get"), "0")
+            run("set", "3")
+            self.assertEqual(run("get"), "3")
+            run("next")
+            self.assertEqual(run("get"), "4")
+            run("next")
+            self.assertEqual(run("get"), "0")  # wrap
+            run("prev")
+            self.assertEqual(run("get"), "4")
+            bad = subprocess.run(["sh", script, "set", "9"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            run("focus", "chromium")
+            self.assertEqual((Path(td) / "closure" / "focus").read_text().strip(), "chromium")
+
+    def test_launcher_json_single_source_of_truth(self) -> None:
+        out = subprocess.run([sys.executable, str(ROOT / "src" / "ui" / "closure_launcher.py"), "--dump-json"], capture_output=True, text=True, check=True)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["categories"], ["Applications", "Desktop", "Settings", "Programs"])
+        self.assertEqual(sum(1 for e in data["desktop"] if e["cmd"][:2] == ["closure-ws", "goto"]), 5)
+        self.assertTrue(all(isinstance(e["cmd"], list) and e["cmd"] for e in data["desktop"] + data["settings"]))
+
+    def test_installer_dual_mode_and_theme(self) -> None:
+        inst = (ROOT / "installer" / "install-closure-os.sh").read_text(encoding="utf-8")
+        for token in ("--mode", "full-disk", "partition", "--efi", "bios_grub", "GRUB_THEME", "prts-crimson", "os-prober"):
+            self.assertIn(token, inst)
+        res = subprocess.run(["bash", "-n", str(ROOT / "installer" / "install-closure-os.sh")], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
 
 
 class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
     def test_full_spectrum_policy_flags_enabled(self) -> None:
         self.assertTrue(FULL_SPECTRUM_SELF_HEALING)
-        self.assertTrue(PROTON_PREFIX_SELF_HEALING)
+        self.assertFalse(WINE_PROTON_AUTORECOVERY)  # locked protocol: zero Wine/Proton interference
         self.assertTrue(APP_LAYER_SELF_HEALING)
         self.assertTrue(UI_LAYER_SELF_HEALING)
         self.assertTrue(PACKAGE_SELF_HEALING)
@@ -210,7 +411,7 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
     def test_state_observer_classifies_all_os_layers(self) -> None:
         obs = StateObserver(CardinalConfig())
         self.assertEqual(obs.classify_log_line("proton", "dxvk: err device lost").classification, "PROTON_APP")  # type: ignore[union-attr]
-        self.assertEqual(obs.classify_log_line("closure_topbar.py", "segfault in gtk").classification, "DESKTOP_UI")  # type: ignore[union-attr]
+        self.assertEqual(obs.classify_log_line("swaybg", "segfault in wlroots").classification, "DESKTOP_UI")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("sshd.service", "failed with result 'core-dump'").classification, "SERVER_SERVICE")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("NetworkManager.service", "core dumped").classification, "CORE_OS")  # type: ignore[union-attr]
         ev_ed = obs.classify_log_line("code", "out of memory warning")
@@ -240,28 +441,26 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             self.assertFalse(off["gaming_mode"])
             self.assertEqual((cg / "closure-background.slice" / "cgroup.freeze").read_text().strip(), "0")
 
-    def test_recovery_dispatcher_heals_isolated_proton_prefix(self) -> None:
+    def test_cardinal_never_recovers_wine_proton_prefix(self) -> None:
+        """Locked protocol: Wine/Proton is containment-only; dispatcher and helper both refuse prefix repair."""
         helper = ROOT / "src" / "cardinal" / "recovery" / "heal_core.sh"
         os.chmod(helper, os.stat(helper).st_mode | stat.S_IXUSR)
 
         prefix_dir = Path("/tmp/closure-proton-unit-test")
-        if prefix_dir.exists():
-            shutil.rmtree(prefix_dir)
+        shutil.rmtree(prefix_dir, ignore_errors=True)
         (prefix_dir / "pfx").mkdir(parents=True, exist_ok=True)
         stale_lock = prefix_dir / "game.lock"
-        bad_cache = prefix_dir / "pfx" / "broken.dxvk-cache"
         stale_lock.write_text("LOCK", encoding="utf-8")
-        bad_cache.write_text("CORRUPT", encoding="utf-8")
-
         try:
             with tempfile.TemporaryDirectory() as td:
                 cfg = CardinalConfig(audit_log=Path(td) / "audit.jsonl", recovery_script=helper)
-                dispatcher = RecoveryDispatcher(cfg)
-                res = asyncio.run(dispatcher.dispatch_recovery("proton_prefix", str(prefix_dir)))
-                self.assertTrue(res.allowed and res.succeeded, res.message)
-                self.assertFalse(stale_lock.exists())
-                self.assertFalse(bad_cache.exists())
-                self.assertTrue((prefix_dir / ".cardinal-healed").exists())
+                res = asyncio.run(RecoveryDispatcher(cfg).dispatch_recovery("proton_prefix", str(prefix_dir)))
+                self.assertFalse(res.allowed)
+                self.assertEqual(res.action, "UNSUPPORTED_FAULT_TYPE")
+            direct = subprocess.run([str(helper), "proton_prefix", str(prefix_dir)], capture_output=True, text=True)
+            self.assertEqual(direct.returncode, 46)
+            self.assertTrue(stale_lock.exists(), "Cardinal must not touch Wine/Proton prefix contents")
+            self.assertFalse((prefix_dir / ".cardinal-healed").exists())
         finally:
             shutil.rmtree(prefix_dir, ignore_errors=True)
 
@@ -393,13 +592,10 @@ class TestZeroTerminalGUIAndHardwareConfigs(unittest.TestCase):
         self.assertIn("--yes", argv)
         self.assertIn("--password-stdin", argv)
 
-    def test_4_category_rofi_i3_polkit_dunst_chrome_and_hardware(self) -> None:
-        rasi = (ROOT / "config" / "rofi" / "closure.rasi").read_text(encoding="utf-8")
-        for cat in ("Aplikasi", "Desktop", "Pengaturan", "Program", ">_"):
-            self.assertIn(cat, rasi)
-        i3_cfg = (ROOT / "config" / "i3" / "config").read_text(encoding="utf-8")
-        for item in ("polkit-gnome-authentication-agent-1", "nm-applet", "dunst", "closure_topbar.py", "XF86MonBrightnessUp"):
-            self.assertIn(item, i3_cfg)
+    def test_4_category_launcher_polkit_dunst_chrome_and_hardware(self) -> None:
+        cats = json.loads(subprocess.run([sys.executable, str(ROOT / "src" / "ui" / "closure_launcher.py"), "--list-categories"], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(cats["categories"], ["Applications", "Desktop", "Settings", "Programs"])
+        self.assertEqual(cats["prompt"], ">_")
         dunst = (ROOT / "config" / "dunst" / "dunstrc").read_text(encoding="utf-8")
         self.assertIn("#e60026", dunst)
         pol = json.loads((ROOT / "config" / "browser" / "closure-memory-saver.json").read_text(encoding="utf-8"))

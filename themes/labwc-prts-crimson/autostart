@@ -1,0 +1,22 @@
+#!/bin/sh
+# Closure OS — labwc autostart. Runs once per session; every component is kept lightweight.
+CLOSURE_SHARE=/usr/share/closure-os
+WALL="$CLOSURE_SHARE/wallpapers/prts-obsidian-emblem.png"
+[ -r "$HOME/.config/closure-os/wallpaper" ] && WALL="$(cat "$HOME/.config/closure-os/wallpaper")"
+
+mkdir -p "${XDG_RUNTIME_DIR:-/tmp}/closure"
+echo 0 > "${XDG_RUNTIME_DIR:-/tmp}/closure/workspace"
+
+# Export the environment to systemd/dbus so portals, polkit and user services see the Wayland session
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=labwc DISPLAY XDG_SESSION_TYPE=wayland 2>/dev/null &
+
+swaybg -i "$WALL" -m fill >/dev/null 2>&1 &
+dunst -config /etc/closure-os/dunst/dunstrc >/dev/null 2>&1 &
+/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null 2>&1 &
+nm-applet --indicator >/dev/null 2>&1 &
+
+# Quickshell shell (Dock + HUD + Companion + Launcher). Cardinal restarts it with `qs -c prts` after a crash.
+qs -c prts -d >/dev/null 2>&1 &
+
+# Focus prioritizer (nice) runs as a lightweight user process
+python3 /usr/lib/closure-os/cardinal/focus_prioritizer.py >/dev/null 2>&1 &

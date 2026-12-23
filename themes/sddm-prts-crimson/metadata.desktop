@@ -1,0 +1,16 @@
+[SddmGreeterTheme]
+Name=PRTS-Crimson
+Description=Closure OS authentication screen (phase 4): wireframe crimson, Closure Act III, minimalist red/black form
+Author=Closure OS
+Copyright=(c) Closure OS
+License=MIT
+Type=sddm-theme
+Version=1.0
+Website=https://github.com/ArcVielLouvent/closureOS
+Screenshot=preview.png
+MainScript=Main.qml
+ConfigFile=theme.conf
+TranslationsDirectory=translations
+Theme-Id=prts-crimson
+Theme-API=2.0
+QTVersion=6

@@ -1,8 +1,0 @@
-[Plymouth Theme]
-Name=Closure Boot
-Description=Closure OS 6-Stage Crimson Geometric Boot Animation (Init -> Emblem -> Loading -> Starburst -> Wide Reveal -> Desktop Frame Handoff)
-ModuleName=script
-
-[script]
-ImageDir=/usr/share/plymouth/themes/closure-boot
-ScriptFile=/usr/share/plymouth/themes/closure-boot/closure-boot.script

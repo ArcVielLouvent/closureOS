@@ -17,7 +17,7 @@
     corner_radius = 0
     icon_position = left
     max_icon_size = 36
-    default_icon = /usr/share/closure-os/icons/closure-logo-taskbar-48.png
+    default_icon = /usr/share/closure-os/icons/closure-emblem-48.png
     history_length = 25
 
 [urgency_low]

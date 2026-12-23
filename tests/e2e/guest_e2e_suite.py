@@ -87,19 +87,12 @@ def query_mcp_unix(payload: Dict[str, Any], timeout: float = 30.0) -> Dict[str, 
 
 
 def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
-    ply_dir = Path("/usr/share/plymouth/themes/closure-boot")
-    stages = [
-        "stage-01-init-slash.png",
-        "stage-02-init-emblem.png",
-        "stage-03-loading.png",
-        "stage-04-reveal-starburst.png",
-        "stage-05-reveal-wide.png",
-        "stage-06-handoff-desktop.png",
-    ]
+    ply_dir = Path("/usr/share/plymouth/themes/prts-crimson")
+    stages = ["init-slash.png", "init-ticks.png", "emblem.png", "progress-fill.png", "reveal-spoke-0.png", "reveal-shard-0.png"]
     missing = [s for s in stages if not (ply_dir / s).exists()]
-    assert not missing, f"Missing Plymouth boot stages: {missing}"
-    assert (ply_dir / "closure-boot.script").exists()
-    assert (ply_dir / "closure-logo-64.png").exists()
+    assert not missing, f"Missing Plymouth boot sprites: {missing}"
+    assert (ply_dir / "prts-crimson.script").exists()
+    assert "Theme=prts-crimson" in Path("/etc/plymouth/plymouthd.conf").read_text()
     assert Path("/etc/systemd/zram-generator.conf").exists()
     assert Path("/usr/libexec/closure-os/firstboot-init.sh").exists()
     assert not Path("/etc/systemd/system/closure-wine-proton.slice").exists()
@@ -110,55 +103,50 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert bool(shutil.which("pacman")), "Arch pacman binary missing"
 
     groups_out = run_cmd(["id", "-nG", "closure"]).stdout
-    assert "wheel" in groups_out and "autologin" in groups_out and "sshusers" in groups_out, f"Missing groups on closure: {groups_out}"
+    assert "wheel" in groups_out and "sshusers" in groups_out, f"Missing groups on closure: {groups_out}"
     return {"stages_verified": len(stages), "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
 
 
 def test_02_stage7_authentication() -> Dict[str, Any]:
-    auth_bg = Path("/usr/share/closure-os/bg/auth-geometric-red.png")
-    desk_bg = Path("/usr/share/closure-os/bg/desktop-default.png")
-    logo = Path("/usr/share/closure-os/icons/closure-logo-128.png")
-    assert auth_bg.exists() and desk_bg.exists() and logo.exists()
-    assert auth_bg.read_bytes() != desk_bg.read_bytes(), "Auth background must be distinct from desktop background"
+    theme = Path("/usr/share/sddm/themes/prts-crimson")
+    for name in ("Main.qml", "metadata.desktop", "theme.conf", "background.png", "sprite.png", "emblem.png"):
+        assert (theme / name).exists(), f"SDDM theme file missing: {name}"
+    assert "Current=prts-crimson" in Path("/etc/sddm.conf.d/10-closure.conf").read_text()
 
-    ok = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "closure"])
+    helper = "/usr/lib/closure-os/auth/closure_auth_check.py"
+    ok = run_cmd(["python3", helper, "--user", "closure", "--verify-auth", "closure"])
     assert ok.returncode == 0, f"Valid auth failed: {ok.stdout} {ok.stderr}"
-
-    bad = run_cmd(["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--user", "closure", "--verify-auth", "wrongpass123"])
+    bad = run_cmd(["python3", helper, "--user", "closure", "--verify-auth", "wrongpass123"])
     assert bad.returncode != 0, "Invalid password unexpectedly passed authentication!"
 
-    gui_auth = run_cmd(
-        [
-            "su", "-", "closure", "-c",
-            "DISPLAY=:0 XAUTHORITY=/home/closure/.Xauthority python3 /usr/lib/closure-os/auth/closure_greeter.py --user closure --auto-login-password closure"
-        ],
-        timeout=35,
-    )
-    return {
-        "valid_auth_passed": True,
-        "invalid_auth_rejected": True,
-        "gui_stage7_rc": gui_auth.returncode,
-        "auth_bg_distinct": True,
-    }
+    # The login screen (phase 4) must be visible: SDDM greeter running before any user session
+    greeter_seen = False
+    for _ in range(30):
+        if "sddm-greeter" in run_cmd(["ps", "-ef"]).stdout:
+            greeter_seen = True
+            break
+        time.sleep(2)
+    assert greeter_seen, "SDDM greeter (auth screen) is not running"
+    return {"valid_auth_passed": True, "invalid_auth_rejected": True, "sddm_greeter_visible": greeter_seen}
 
 
 def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
     logo_paths = [
-        Path("/usr/share/closure-os/icons/closure-logo.svg"),
-        Path("/usr/share/closure-os/icons/closure-logo-taskbar.svg"),
-        Path("/usr/share/closure-os/icons/closure-logo-taskbar-48.png"),
+        Path("/usr/share/closure-os/icons/closure-emblem.svg"),
         Path("/usr/share/icons/hicolor/256x256/apps/closure-os.png"),
         Path("/usr/share/icons/hicolor/scalable/apps/closure-os.svg"),
     ]
     for p in logo_paths:
         assert p.exists(), f"Missing logo asset: {p}"
 
-    chars = ["closure-act1.png", "closure-act2.png", "closure-act3.png", "oktordus.png"]
+    chars = ["act1_launch.png", "act2_victoria.png", "act3_prts.png"]
     for c in chars:
-        assert (Path("/usr/share/closure-os/characters") / c).exists(), f"Missing character sprite: {c}"
+        assert (Path("/usr/share/closure-os/sprites") / c).exists(), f"Missing character sprite: {c}"
+    for rel in ("/etc/xdg/quickshell/prts/shell.qml", "/etc/xdg/labwc/rc.xml", "/usr/share/themes/prts-crimson/labwc/themerc", "/usr/local/bin/closure-ws"):
+        assert Path(rel).exists(), f"Missing desktop component: {rel}"
 
     cats = json.loads(run_cmd(["python3", "/usr/lib/closure-os/ui/closure_launcher.py", "--list-categories"]).stdout)
-    assert cats["categories"] == ["Aplikasi", "Desktop", "Pengaturan", "Program"]
+    assert cats["categories"] == ["Applications", "Desktop", "Settings", "Programs"]
 
     hub_meta = json.loads(run_cmd(["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--list-tabs"]).stdout)
     assert hub_meta["ok"] is True and hub_meta["tab_count"] == 7
@@ -174,31 +162,33 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
 
     gui_tools = {
         name: bool(shutil.which(name))
-        for name in ("pkexec", "nm-connection-editor", "blueman-manager", "pavucontrol", "arandr", "brightnessctl", "udisksctl")
+        for name in ("pkexec", "nm-connection-editor", "blueman-manager", "pavucontrol", "wlr-randr", "brightnessctl", "udisksctl")
     }
     assert gui_tools["pkexec"] and gui_tools["pavucontrol"], f"Essential zero-terminal GUI tools missing: {gui_tools}"
 
-    # Smart retry loop for LightDM + Xorg + i3 desktop startup under TCG software emulation
+    # Go from the login screen to the session: temporary E2E autologin drop-in, then restart SDDM
+    conf = Path("/etc/sddm.conf.d/90-e2e-autologin.conf")
+    conf.write_text("[Autologin]\nUser=closure\nSession=labwc.desktop\nRelogin=false\n", encoding="utf-8")
+    run_cmd(["systemctl", "restart", "sddm.service"])
+
     ui_procs: Dict[str, bool] = {}
-    for _ in range(12):
-        ps = run_cmd(["ps", "-ef"]).stdout
+    for _ in range(45):
+        names = set(run_cmd(["ps", "-eo", "comm="]).stdout.split())
         ui_procs = {
-            "xorg_running": "Xorg" in ps,
-            "i3_running": "i3" in ps,
-            "topbar_running": "closure_topbar.py" in ps,
-            "dock_running": "closure_dock.py" in ps,
-            "hud_running": "closure_hud.py" in ps,
-            "companion_running": "closure_companion.py" in ps,
-            "dunst_running": "dunst" in ps,
+            "labwc_running": "labwc" in names,
+            "quickshell_running": bool(names & {"qs", "quickshell"}),
+            "swaybg_running": "swaybg" in names,
+            "dunst_running": "dunst" in names,
         }
-        if ui_procs["xorg_running"] and ui_procs["i3_running"]:
+        if all(ui_procs.values()):
             break
         time.sleep(2)
 
-    assert ui_procs.get("xorg_running"), f"Xorg display server is not running: {ui_procs}"
+    assert ui_procs.get("labwc_running"), f"labwc compositor is not running: {ui_procs}"
+    assert ui_procs.get("quickshell_running"), f"Quickshell shell is not running: {ui_procs}"
     return {
         "logos_verified": len(logo_paths),
-        "characters_and_oktordus_verified": len(chars),
+        "characters_verified": len(chars),
         "control_hub_tabs": hub_meta["tab_count"],
         "gui_tools": gui_tools,
         "ui_processes": ui_procs,
@@ -215,8 +205,8 @@ def test_04_linux_apps_and_9_profile_browser_policy() -> Dict[str, Any]:
     pol = json.loads(pol_path.read_text(encoding="utf-8"))
     assert pol["HighEfficiencyModeEnabled"] is True
 
-    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "chromium", "firefox", "pcmanfm", "rofi", "dunst", "i3", "python3")}
-    assert bins["python3"] and bins["i3"] and (bins["chromium"] or bins["firefox"]), f"Core Linux user binaries missing: {bins}"
+    bins = {name: bool(shutil.which(name)) for name in ("alacritty", "chromium", "firefox", "pcmanfm", "dunst", "labwc", "qs", "python3")}
+    assert bins["python3"] and bins["labwc"] and bins["qs"] and (bins["chromium"] or bins["firefox"]), f"Core Linux user binaries missing: {bins}"
     return {"file_io_ok": True, "browser_memory_saver_policy": True, "available_apps": bins}
 
 
@@ -354,14 +344,12 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
     (pfx / "pfx").mkdir(parents=True, exist_ok=True)
     stale_lock = pfx / "hung-game.lock"
-    corrupt_dxvk = pfx / "pfx" / "shader.dxvk-cache"
     stale_lock.write_text("STALE_LOCK", encoding="utf-8")
-    corrupt_dxvk.write_text("CORRUPT_SHADER", encoding="utf-8")
 
+    # Locked protocol: Cardinal never repairs or resets a Wine/Proton prefix
     heal_proton = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": str(pfx)})
-    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True, f"Proton prefix heal failed: {heal_proton}"
-    assert not stale_lock.exists() and not corrupt_dxvk.exists(), "Stale Proton lock or DXVK cache not purged"
-    assert (pfx / ".cardinal-healed").exists(), ".cardinal-healed stamp missing"
+    assert heal_proton["allowed"] is False, f"Proton prefix recovery must be refused: {heal_proton}"
+    assert stale_lock.exists() and not (pfx / ".cardinal-healed").exists(), "Cardinal touched a Wine/Proton prefix"
 
     heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
     assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True, f"Desktop UI heal failed: {heal_ui}"
@@ -377,7 +365,7 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     return {
         "core_self_healing_verified": True,
         "package_pacman_self_healing_verified": True,
-        "proton_prefix_self_healing_verified": True,
+        "wine_proton_non_interference_verified": True,
         "desktop_ui_self_healing_verified": True,
         "gaming_mode_cgroup_freeze_verified": True,
         "unsaved_data_whitelist_verified": True,
@@ -493,9 +481,9 @@ def test_10_server_os_mode_bbr_ssh_nftables() -> Dict[str, Any]:
     time.sleep(2)
 
     def_target = run_cmd(["systemctl", "get-default"]).stdout.strip()
-    lightdm_st = run_cmd(["systemctl", "is-active", "lightdm.service"]).stdout.strip()
+    sddm_st = run_cmd(["systemctl", "is-active", "sddm.service"]).stdout.strip()
     assert def_target == "multi-user.target", f"Expected multi-user.target, got {def_target}"
-    assert lightdm_st != "active", f"Expected lightdm stopped in Server Mode, got {lightdm_st}"
+    assert sddm_st != "active", f"Expected SDDM stopped in Server Mode, got {sddm_st}"
 
     cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
     swappiness = Path("/proc/sys/vm/swappiness").read_text().strip()

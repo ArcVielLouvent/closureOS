@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-Closure OS — 4-Category Command Palette Helper (>_) for Rofi (Arch Linux Minimal)
+Closure OS — data source for the ">_" Command Palette (Quickshell Launcher.qml, labwc/Wayland).
 Categories:
-  1. Aplikasi   (Rofi drun)
-  2. Desktop    (Workspaces 0-4, Companion, Lock Screen, Reload i3, Admin Terminal)
-  3. Pengaturan (7-Tab Control Hub, Wi-Fi/BT/Audio, Task/Service, SSD Installer GUI, Modes, Proton Update)
-  4. Program    (Rofi run + direct Proton .exe commands)
+  1. Applications (.desktop entries, read directly by Quickshell DesktopEntries)
+  2. Desktop      (workspaces 0-4, lock screen, reload labwc, admin terminal)
+  3. Settings     (7-tab Control Hub, Wi-Fi/BT/audio, tasks/services, SSD installer, modes, Proton update)
+  4. Programs     (free-form `sh -c` command, including .exe through Proton binfmt)
+
+This script is the ONLY source of the Desktop and Settings entries:
+  --dump-json        -> {"prompt", "categories", "desktop": [{label, cmd}], "settings": [...]}
+  --list-categories  -> summary used by tests
 """
 
 from __future__ import annotations
@@ -17,35 +21,54 @@ import sys
 from typing import Dict, List
 
 DESKTOP_ENTRIES: Dict[str, List[str]] = {
-    "Workspace 0 — Fokus Utama": ["i3-msg", "workspace", "0"],
-    "Workspace 1 — Browser (9 Profil Chrome)": ["i3-msg", "workspace", "1"],
-    "Workspace 2 — Coding (VS Code / Terminal)": ["i3-msg", "workspace", "2"],
-    "Workspace 3 — Proton / Gaming": ["i3-msg", "workspace", "3"],
-    "Workspace 4 — Monitoring / Server": ["i3-msg", "workspace", "4"],
-    "Buka Admin Terminal (Alacritty — Akses Penuh)": ["alacritty"],
-    "Buka Closure & Oktordus Companion": ["python3", "/usr/lib/closure-os/ui/closure_companion.py"],
-    "Buka System Monitor": ["python3", "/usr/lib/closure-os/ui/closure_sysmon.py"],
-    "Kunci Layar (Stage 7 Authentication)": ["python3", "/usr/lib/closure-os/auth/closure_greeter.py", "--lock"],
-    "Muat Ulang Layout i3": ["i3-msg", "reload"],
+    "Workspace 0 — Main Focus": ["closure-ws", "goto", "0"],
+    "Workspace 1 — Browser (9 Chrome profiles)": ["closure-ws", "goto", "1"],
+    "Workspace 2 — Coding (VS Code / Terminal)": ["closure-ws", "goto", "2"],
+    "Workspace 3 — Proton / Gaming": ["closure-ws", "goto", "3"],
+    "Workspace 4 — Monitoring / Server": ["closure-ws", "goto", "4"],
+    "Open Admin Terminal (Alacritty — full access)": ["alacritty"],
+    "Open System Monitor": ["python3", "/usr/lib/closure-os/ui/closure_sysmon.py"],
+    "Lock Screen": ["swaylock", "-f", "-C", "/etc/closure-os/labwc/swaylock.conf"],
+    "Reload labwc Configuration": ["labwc", "--reconfigure"],
+    "Restart Shell (Quickshell)": ["sh", "-c", "pkill -x qs; exec qs -c prts -d"],
 }
 
-PENGATURAN_ENTRIES: Dict[str, List[str]] = {
-    "Buka Control Hub Utama (7-Tab Arch GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"],
-    "Pengaturan Wi-Fi, Bluetooth & Audio": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "connectivity"],
+SETTINGS_ENTRIES: Dict[str, List[str]] = {
+    "Open Control Hub (7-tab Arch GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py"],
+    "Wi-Fi, Bluetooth & Audio Settings": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "connectivity"],
     "Task Manager & Systemd Service Manager": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "tasks"],
-    "Aplikasi & Paket Arch (pacman GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "packages"],
-    "Install Closure OS ke SSD (Graphical Installer)": ["closure-installer-gui"],
-    "Mode Kerja: Productivity (TLP AC)": ["pkexec", "/usr/bin/tlp", "ac"],
-    "Mode Kerja: Battery Saver (TLP BAT)": ["pkexec", "/usr/bin/tlp", "bat"],
-    "Mode Kerja: Gaming Mode (Freeze Background)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--gaming-mode", "on"],
-    "Beralih ke Headless Server OS Mode": ["pkexec", "/usr/local/bin/closure-mode", "server"],
-    "Kembali ke Workstation Desktop Mode": ["pkexec", "/usr/local/bin/closure-mode", "desktop"],
-    "Periksa & Perbarui Proton (Independen dari OS)": ["pkexec", "/usr/local/bin/closure-proton-update", "update"],
-    "Luncurkan Profil Browser (9-Profile Memory Saver)": ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"],
+    "Arch Applications & Packages (pacman GUI)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--tab", "packages"],
+    "Install Closure OS to SSD (Graphical Installer)": ["closure-installer-gui"],
+    "Work Mode: Productivity (TLP AC)": ["pkexec", "/usr/bin/tlp", "ac"],
+    "Work Mode: Battery Saver (TLP BAT)": ["pkexec", "/usr/bin/tlp", "bat"],
+    "Work Mode: Gaming Mode (Freeze Background)": ["python3", "/usr/lib/closure-os/compat/closure_app_hub.py", "--gaming-mode", "on"],
+    "Switch to Headless Server Mode": ["pkexec", "/usr/local/bin/closure-mode", "server"],
+    "Return to Workstation Desktop Mode": ["pkexec", "/usr/local/bin/closure-mode", "desktop"],
+    "Check & Update Proton (independent of the OS)": ["pkexec", "/usr/local/bin/closure-proton-update", "update"],
+    "Launch Browser Profile (9-profile Memory Saver)": ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"],
 }
 
+CATEGORIES = ["Applications", "Desktop", "Settings", "Programs"]
 
-def handle_script_mode(entries: Dict[str, List[str]], selection: str | None) -> int:
+
+def as_entries(mapping: Dict[str, List[str]]) -> List[Dict[str, object]]:
+    return [{"label": label, "cmd": cmd} for label, cmd in mapping.items()]
+
+
+def dump_json() -> str:
+    return json.dumps(
+        {
+            "prompt": ">_",
+            "categories": CATEGORIES,
+            "desktop": as_entries(DESKTOP_ENTRIES),
+            "settings": as_entries(SETTINGS_ENTRIES),
+        },
+        ensure_ascii=False,
+    )
+
+
+def run_selection(entries: Dict[str, List[str]], selection: str | None) -> int:
+    """CLI mode: no argument -> print labels; with a label -> run its command."""
     if not selection:
         for label in entries:
             print(label)
@@ -53,61 +76,42 @@ def handle_script_mode(entries: Dict[str, List[str]], selection: str | None) -> 
     cmd = entries.get(selection)
     if cmd:
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return 0
-
-
-def launch_rofi() -> int:
-    modi = (
-        "Aplikasi:drun,"
-        "Desktop:/usr/lib/closure-os/ui/closure_launcher.py --mode desktop,"
-        "Pengaturan:/usr/lib/closure-os/ui/closure_launcher.py --mode pengaturan,"
-        "Program:run"
-    )
-    return subprocess.call(
-        [
-            "rofi",
-            "-show",
-            "Aplikasi",
-            "-modi",
-            modi,
-            "-theme",
-            "/etc/closure-os/rofi/closure.rasi",
-            "-p",
-            ">_",
-        ]
-    )
+        return 0
+    return 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Closure OS 4-Category Command Palette")
-    parser.add_argument("--mode", choices=("desktop", "pengaturan"), default=None)
-    parser.add_argument("--launch", action="store_true", help="Launch Rofi with all 4 categories")
-    parser.add_argument("--list-categories", action="store_true", help="Output categories as JSON for tests")
+    parser = argparse.ArgumentParser(description="Closure OS Command Palette data source")
+    parser.add_argument("--mode", choices=("desktop", "settings"), default=None)
+    parser.add_argument("--dump-json", action="store_true", help="Print category entries as JSON for Quickshell")
+    parser.add_argument("--list-categories", action="store_true", help="Print categories as JSON for tests")
+    parser.add_argument("--launch", action="store_true", help="Open the command palette in the running shell")
     parser.add_argument("selection", nargs="?", default=None)
     args = parser.parse_args()
 
+    if args.dump_json:
+        print(dump_json())
+        return 0
     if args.list_categories:
         print(
             json.dumps(
                 {
                     "prompt": ">_",
-                    "categories": ["Aplikasi", "Desktop", "Pengaturan", "Program"],
+                    "categories": CATEGORIES,
                     "desktop_actions": list(DESKTOP_ENTRIES.keys()),
-                    "pengaturan_actions": list(PENGATURAN_ENTRIES.keys()),
+                    "settings_actions": list(SETTINGS_ENTRIES.keys()),
                 },
                 indent=2,
+                ensure_ascii=False,
             )
         )
         return 0
-
-    if args.launch:
-        return launch_rofi()
     if args.mode == "desktop":
-        return handle_script_mode(DESKTOP_ENTRIES, args.selection)
-    if args.mode == "pengaturan":
-        return handle_script_mode(PENGATURAN_ENTRIES, args.selection)
-
-    return launch_rofi()
+        return run_selection(DESKTOP_ENTRIES, args.selection)
+    if args.mode == "settings":
+        return run_selection(SETTINGS_ENTRIES, args.selection)
+    # default / --launch: toggle palet Quickshell
+    return subprocess.call(["qs", "-c", "prts", "ipc", "call", "launcher", "toggle"])
 
 
 if __name__ == "__main__":

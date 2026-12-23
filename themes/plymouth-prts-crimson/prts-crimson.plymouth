@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=PRTS-Crimson
+Description=Closure OS boot animation: Init -> Emblem/Loading -> Reveal
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/prts-crimson
+ScriptFile=/usr/share/plymouth/themes/prts-crimson/prts-crimson.script

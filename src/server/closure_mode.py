@@ -2,7 +2,7 @@
 """
 Closure OS — Dual-Profile OS Mode Switcher (`closure-mode`, Arch Linux Minimal)
 Switches cleanly between:
-  - `desktop`: Workstation mode (graphical.target, LightDM/i3/HUD/Companion, PipeWire, Bluetooth, Desktop zram sysctl & TLP)
+  - `desktop`: Workstation mode (graphical.target, SDDM/labwc/Quickshell, PipeWire, Bluetooth, Desktop zram sysctl & TLP)
   - `server` : Headless Server mode (multi-user.target, GUI/Bluetooth stopped, TCP BBR + server sysctl,
                OpenSSH hardened (`sshd.service`), nftables default-deny firewall, Server TLP without NIC/USB sleep)
 """
@@ -101,7 +101,7 @@ def switch_to_server(dry_run: bool = False) -> Dict[str, Any]:
 
     # 3. Switch to headless multi-user.target and stop desktop GUI + Bluetooth stack
     steps.append({"step": "set_default_target", **_run(["systemctl", "set-default", "multi-user.target"], dry_run=dry_run)})
-    steps.append({"step": "stop_lightdm", **_run(["systemctl", "stop", "lightdm.service"], dry_run=dry_run)})
+    steps.append({"step": "stop_display_manager", **_run(["systemctl", "stop", "sddm.service"], dry_run=dry_run)})
     steps.append({"step": "stop_bluetooth", **_run(["systemctl", "stop", "bluetooth.service"], dry_run=dry_run)})
 
     # 4. Validate & activate nftables firewall + hardened Arch OpenSSH (sshd.service)
@@ -148,7 +148,7 @@ def switch_to_desktop(dry_run: bool = False) -> Dict[str, Any]:
     # 2. Restore graphical target and start Bluetooth + LightDM desktop session
     steps.append({"step": "set_default_target", **_run(["systemctl", "set-default", "graphical.target"], dry_run=dry_run)})
     steps.append({"step": "start_bluetooth", **_run(["systemctl", "start", "bluetooth.service"], dry_run=dry_run)})
-    steps.append({"step": "start_lightdm", **_run(["systemctl", "start", "lightdm.service"], dry_run=dry_run)})
+    steps.append({"step": "start_display_manager", **_run(["systemctl", "start", "sddm.service"], dry_run=dry_run)})
 
     state = {
         "mode": "desktop",

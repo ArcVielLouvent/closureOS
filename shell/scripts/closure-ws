@@ -1,0 +1,30 @@
+#!/bin/sh
+# Closure OS — workspace 0-4 tracker for the Quickshell HUD.
+#   closure-ws set N    : called by labwc keybinds after GoToDesktop (writes state)
+#   closure-ws next|prev: same for relative moves (wraps 0..4, matching wrap="yes" in rc.xml)
+#   closure-ws goto N   : switch workspace from the UI (sends Super+N with wtype -> labwc keybind)
+#   closure-ws get      : print the active workspace
+#   closure-ws focus ID : record the active window's app_id (read by focus_prioritizer.py)
+STATE="${XDG_RUNTIME_DIR:-/tmp}/closure/workspace"
+mkdir -p "$(dirname "$STATE")"
+cur="$(cat "$STATE" 2>/dev/null)"
+case "$cur" in 0|1|2|3|4) ;; *) cur=0 ;; esac
+
+valid() { case "$1" in 0|1|2|3|4) return 0 ;; *) return 1 ;; esac; }
+
+case "$1" in
+    set)
+        valid "$2" || { echo "closure-ws: workspace must be 0-4" >&2; exit 2; }
+        printf '%s\n' "$2" > "$STATE"
+        ;;
+    next) printf '%s\n' $(( (cur + 1) % 5 )) > "$STATE" ;;
+    prev) printf '%s\n' $(( (cur + 4) % 5 )) > "$STATE" ;;
+    goto)
+        valid "$2" || { echo "closure-ws: workspace must be 0-4" >&2; exit 2; }
+        command -v wtype >/dev/null 2>&1 || { echo "closure-ws: wtype is not installed" >&2; exit 3; }
+        exec wtype -M logo "$2" -m logo
+        ;;
+    get) printf '%s\n' "$cur" ;;
+    focus) printf '%s\n' "$2" > "$(dirname "$STATE")/focus" ;;
+    *) echo "usage: closure-ws set|next|prev|goto|get|focus [0-4|app_id]" >&2; exit 1 ;;
+esac

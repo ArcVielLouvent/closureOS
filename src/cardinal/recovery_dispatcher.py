@@ -30,7 +30,7 @@ class RecoveryDispatcher:
       - `cache`        : cleans safe temporary OS, journal, and stale app caches
       - `ui`           : restarts crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, Picom, Dunst)
       - `app`          : recovers hung/crashed Linux apps while protecting unsaved-data editors via whitelist
-      - `proton_prefix`: isolated Proton prefix self-healing (scoped wineserver cleanup, stale locks & shader caches)
+      - (Wine/Proton is not handled: containment only, see containment_controller.py)
     """
 
     def __init__(self, cfg: CardinalConfig) -> None:
@@ -38,12 +38,11 @@ class RecoveryDispatcher:
         self.core_recoveries: int = 0
         self.ui_recoveries: int = 0
         self.app_recoveries: int = 0
-        self.proton_recoveries: int = 0
         self.protected_whitelist_skips: int = 0
 
     @property
     def total_recoveries(self) -> int:
-        return self.core_recoveries + self.ui_recoveries + self.app_recoveries + self.proton_recoveries
+        return self.core_recoveries + self.ui_recoveries + self.app_recoveries
 
     def _audit(self, record: Dict[str, object]) -> None:
         try:
@@ -54,7 +53,7 @@ class RecoveryDispatcher:
             pass
 
     async def dispatch_recovery(self, fault_type: str, target: str) -> RecoveryResult:
-        valid_types = ("unit", "file", "package", "cache", "ui", "app", "proton_prefix")
+        valid_types = ("unit", "file", "package", "cache", "ui", "app")
         if fault_type not in valid_types:
             res = RecoveryResult(
                 fault_type=fault_type,
@@ -125,8 +124,6 @@ class RecoveryDispatcher:
                 self.ui_recoveries += 1
             elif fault_type == "app":
                 self.app_recoveries += 1
-            elif fault_type == "proton_prefix":
-                self.proton_recoveries += 1
 
         res = RecoveryResult(
             fault_type=fault_type,

@@ -63,7 +63,7 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "NetworkManager.service",
         "tlp.service",
         "bluetooth.service",
-        "lightdm.service",
+        "sddm.service",
         "sshd.service",
         "nftables.service",
         "fail2ban.service",

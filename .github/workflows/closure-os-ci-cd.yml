@@ -63,14 +63,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3 python3-pil librsvg2-bin shellcheck
+            python3 python3-pil shellcheck libxml2-utils
 
       - name: Static syntax gate (Python compileall, Bash -n, JSON, XML, zero Debian leftovers)
         run: |
           python3 -m compileall -q src scripts tests
           while IFS= read -r -d '' sh; do
             bash -n "${sh}"
-          done < <(find build config scripts src tests -name '*.sh' -print0)
+          done < <(find build config scripts src tests installer archiso shell -name '*.sh' -print0)
+          bash -n shell/scripts/closure-ws themes/labwc-prts-crimson/autostart
+          xmllint --noout themes/labwc-prts-crimson/rc.xml themes/labwc-prts-crimson/menu.xml assets/icons/*.svg
 
           python3 - <<'PY'
           import json, pathlib, xml.etree.ElementTree as ET
@@ -80,7 +82,7 @@ jobs:
           print("All JSON & Polkit XML configs parsed cleanly.")
           PY
 
-          if grep -RnE '\b(apt-get|dpkg|debootstrap|lxpolkit|zram-tools)\b' build config src; then
+          if grep -RnE '\b(apt-get|dpkg|debootstrap|lxpolkit|zram-tools)\b' build config src installer archiso shell themes; then
             echo "ERROR: Found obsolete Debian reference in Arch Minimal codebase!" >&2
             exit 1
           fi
@@ -90,16 +92,17 @@ jobs:
         run: |
           shellcheck -S warning \
             build/build-iso.sh \
-            build/install-closure-os.sh \
+            installer/install-closure-os.sh \
+            scripts/test-vm.sh \
+            shell/scripts/sysinfo.sh \
+            shell/scripts/closure-ws \
+            themes/labwc-prts-crimson/autostart \
             src/system/firstboot_init.sh \
             src/cardinal/recovery/heal_core.sh \
             src/compat/proton_binfmt_exec.sh \
             src/compat/install_ge_proton.sh \
             src/server/closure_firewall_helper.sh \
             scripts/telemetry_monitor.sh
-
-      - name: Generate 4-group branding, logo, Plymouth & character assets
-        run: python3 scripts/generate_assets.py
 
       - name: Run Unit & Architectural Contract Tests
         run: python3 -m unittest discover -s tests/unit -p "test_*.py" -v
@@ -121,12 +124,14 @@ jobs:
           path: telemetry/unit_and_static_gate/
           retention-days: 14
 
-      - name: Upload generated branding & Plymouth preview assets
+      - name: Upload branding, theme & boot preview assets
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: closure-os-generated-assets
-          path: build/generated_assets/
+          path: |
+            assets/
+            themes/
           retention-days: 7
 
   # ===========================================================================
@@ -307,7 +312,7 @@ jobs:
                   print(f"| `{name}` | **{st}** | {item.get('duration_s', 0)} | {ram} | {err} |")
               print("")
           else:
-              print("_guest_e2e_report.json tidak ditemukan; periksa `serial-console.log` di artifact._\n")
+              print("_guest_e2e_report.json not found; check `serial-console.log` in the artifacts._\n")
           PY
 
       - name: Stop telemetry & append Stage 3 resource usage
@@ -452,8 +457,8 @@ jobs:
           ## Verified Capabilities
           - **Arch Linux Minimal Foundation:** `linux-zen` (NTSYNC, cgroups v2, PSI), `[multilib]`, `zram-generator` (`zstd`), `systemd-binfmt`, `udisks2`/`gvfs`.
           - **Integrated OS-Level Proton Subsystem:** Native `.exe` execution via `binfmt_misc` + isolated prefixes + decoupled atomic updater (`closure-proton-update`).
-          - **Cardinal SAO Full-Spectrum Self-Healing:** Core OS integrity, Arch `pacman -Qkk` audit, Server units, Desktop UI, Linux apps (unsaved-data whitelist), isolated Proton prefixes, and `cgroup.freeze` Gaming Mode.
-          - **Zero-Terminal Admin GUI + Unrestricted Terminal:** 7-Tab Control Hub, GTK3 SSD Installer, 4-Category Rofi, TopBar 0–4, HUD, Dunst, Polkit-GNOME, plus unrestricted `alacritty` / `wheel` terminal access.
+          - **Cardinal SAO Full-Spectrum Self-Healing:** Core OS integrity, Arch `pacman -Qkk` audit, Server units, Desktop UI, Linux apps (unsaved-data whitelist), Proton containment only (no auto-recovery), and `cgroup.freeze` Gaming Mode.
+          - **Zero-Terminal Admin GUI + Unrestricted Terminal:** 7-Tab Control Hub, GTK3 SSD Installer, 4-category >_ launcher, workspaces 0–4, HUD, Dunst, Polkit-GNOME, plus unrestricted `alacritty` / `wheel` terminal access.
           - **Dual-Profile Server OS Mode:** `closure-mode server|desktop` with TCP BBR, hardened `sshd.service`, default-deny `nftables`, and port 7878 loopback guard.
 
           ---
@@ -533,7 +538,7 @@ jobs:
           ISO_SIZE_H="$(du -h "${ISO_FILE}" | awk '{print $1}')"
           ISO_SHA256="$(awk '{print $1}' "${SHA_FILE}")"
 
-          # GitHub Release membatasi 2 GiB (2,147,483,648 bytes) per file aset
+          # GitHub Release limits assets to 2 GiB (2,147,483,648 bytes) per file
           UPLOAD_FILES=("${SHA_FILE}")
           SPLIT_NOTE=""
           if (( ISO_BYTES < 2100000000 )); then
@@ -543,7 +548,7 @@ jobs:
             for part in "${ISO_FILE}".part-*; do
               UPLOAD_FILES+=("${part}")
             done
-            SPLIT_NOTE="> **Catatan:** Ukuran ISO melebihi batas 2 GiB GitHub Release sehingga otomatis dipecah. Gabungkan kembali dengan \`cat closure-os-*.iso.part-* > closure-os.iso\` (Linux/WSL) atau \`copy /b closure-os-*.iso.part-* closure-os.iso\` (Windows CMD)."
+            SPLIT_NOTE="> **Note:** The ISO exceeds the 2 GiB GitHub Release limit and was split automatically. Rejoin it with \`cat closure-os-*.iso.part-* > closure-os.iso\` (Linux/WSL) or \`copy /b closure-os-*.iso.part-* closure-os.iso\` (Windows CMD)."
           fi
 
           if [[ -f release-assets/all_jobs_telemetry.md ]]; then
@@ -560,12 +565,12 @@ jobs:
 
           ${SPLIT_NOTE}
 
-          ### Cara Boot Cepat (Tinggal Copy-Paste)
-          1. Pasang **Ventoy** sekali saja di flashdisk.
-          2. Unduh file \`.iso\` di bawah, lalu **copy-paste langsung** ke flashdisk Ventoy — siap boot BIOS/UEFI.
+          ### Quick boot (copy and paste)
+          1. Install **Ventoy** once on a USB drive.
+          2. Download the \`.iso\` below and **copy it** to the Ventoy drive — boots on BIOS and UEFI.
           EOF
 
-          # Sync branch release/v1.0 ke commit yang lulus
+          # Sync release/v1.0 to the passing commit
           git push origin "HEAD:refs/heads/release/v1.0"
 
           # Terbitkan GitHub Release (Source code .zip & .tar.gz otomatis disertakan GitHub)
