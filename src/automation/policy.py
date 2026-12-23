@@ -15,6 +15,7 @@ DEFAULT_POLICY_PATH = Path(os.environ.get("CLOSURE_AGENT_POLICY", "/etc/closure-
 # Blocks shell separators, subshells, redirections, and newline injection
 SHELL_META_RE = re.compile(r"[;&|`$<>\n\r]")
 ARCH_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9@._+-]*$")
+DRIVER_NAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 
 FALLBACK_POLICY: Dict[str, Any] = {
     "version": "2.2.0",
@@ -40,7 +41,7 @@ FALLBACK_POLICY: Dict[str, Any] = {
         "wine.probe",
         "server.network_status",
     ],
-    "allowed_heal_fault_types": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"],
+    "allowed_heal_fault_types": ["unit", "file", "package", "driver", "cache", "ui", "app", "proton_prefix"],
     "allowed_commands": [
         "uname",
         "uptime",
@@ -150,6 +151,8 @@ class PolicyGuardrail:
                 return PolicyDecision(False, "DENY_SHELL_INJECTION", f"Rejected shell metacharacter in target '{target}'.")
             if ft == "package" and target not in ("verify", "all") and not ARCH_PKG_RE.match(target):
                 return PolicyDecision(False, "DENY_INVALID_PACKAGE_NAME", f"Invalid Arch package name '{target}'.")
+            if ft == "driver" and target not in ("verify", "all") and not DRIVER_NAME_RE.match(target):
+                return PolicyDecision(False, "DENY_INVALID_DRIVER_NAME", f"Invalid driver target '{target}'.")
             if ft == "app":
                 base_app = Path(target.strip()).name.lower()
                 if base_app in self.policy.get("unsaved_data_protected_apps", []):

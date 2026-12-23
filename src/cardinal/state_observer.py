@@ -1,4 +1,4 @@
-"""Event-driven State Observer for kernel PSI, core/server systemd units, Desktop UI, Linux apps, and Proton runtimes."""
+"""Event-driven State Observer for kernel PSI, core/server systemd units, drivers, Desktop UI, Linux apps, and Proton runtimes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,13 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .config import CardinalConfig, is_proton_target, is_unsaved_data_protected
+from .config import (
+    CardinalConfig,
+    extract_driver_token,
+    is_driver_target,
+    is_proton_target,
+    is_unsaved_data_protected,
+)
 
 
 @dataclass
@@ -24,7 +30,7 @@ class PsiMetrics:
 @dataclass
 class AnomalyEvent:
     source: str
-    classification: str  # "CORE_OS" | "SERVER_SERVICE" | "DESKTOP_UI" | "PROTON_APP" | "LINUX_APP"
+    classification: str  # "CORE_OS" | "SERVER_SERVICE" | "DRIVER" | "DESKTOP_UI" | "PROTON_APP" | "LINUX_APP"
     severity: str        # "WARN" | "CRITICAL"
     target: str
     detail: str
@@ -58,7 +64,7 @@ def _parse_psi_file(path: Path) -> Dict[str, float]:
 
 
 class StateObserver:
-    """Passively observes kernel PSI, core/server units, Desktop UI, Linux apps, and Proton runtimes."""
+    """Passively observes kernel PSI, core/server units, drivers, Desktop UI, Linux apps, and Proton runtimes."""
 
     def __init__(self, cfg: CardinalConfig) -> None:
         self.cfg = cfg
@@ -135,6 +141,13 @@ class StateObserver:
             "dxvk: err",
             "vkd3d: err",
             "failed with result",
+            "firmware: failed to load",
+            "gpu reset",
+            "ring gfx timeout",
+            "device not responding",
+            "probe failed",
+            "hardware error",
+            "driver error",
         )
         if not any(k in low_msg for k in crash_markers):
             return None
@@ -178,6 +191,18 @@ class StateObserver:
                 classification="CORE_OS",
                 severity="CRITICAL",
                 target=target,
+                detail=message[:240],
+                is_proton=False,
+                unsaved_data_protected=False,
+            )
+
+        if is_driver_target(target) or (target == "kernel" and is_driver_target(message)):
+            driver_name = extract_driver_token(target) or extract_driver_token(message) or target
+            return AnomalyEvent(
+                source="journald",
+                classification="DRIVER",
+                severity="CRITICAL",
+                target=driver_name,
                 detail=message[:240],
                 is_proton=False,
                 unsaved_data_protected=False,

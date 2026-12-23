@@ -2,17 +2,17 @@
 """
 Closure OS — In-Guest Full End-to-End Verification Suite (Arch Linux Minimal)
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
-  1. Boot sequence, 6-stage Plymouth assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2, autologin group
-  2. Stage 7 Authentication (separate crimson wireframe bg, Closure logo, native libpam valid/invalid auth)
-  3. Desktop UI & Zero-Terminal GUIs (TopBar 0-4, Left Dock, Top-Right HUD, 4-Category Rofi, Dunst,
-     Polkit-GNOME, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/ARandR/Brightnessctl/NM-GUI)
+  1. Boot sequence, Plymouth PRTS-Crimson assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2
+  2. Authentication (SDDM PRTS-Crimson theme, native libpam valid/invalid auth, sddm-greeter active)
+  3. Desktop UI & Zero-Terminal GUIs (labwc, Quickshell, swaybg, dunst, 4-Category Launcher,
+     Polkit-GNOME, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/wlr-randr/Brightnessctl/NM-GUI)
   4. Native Linux applications + 9-Profile Browser Memory Saver Policy + USB Auto-Mount (udisks2/gvfs)
   5. Integrated OS-Level Proton Subsystem (`binfmt_misc` native .exe, isolated prefix, decoupled `closure-proton-update`)
   6. Hardware subsystems: Wi-Fi, Camera, Speaker + Microphone (PipeWire global user services), Bluetooth, Power (TLP AC <-> BAT)
-  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Arch `pacman -Qkk` audit + Isolated Proton prefix +
-     Desktop UI + cgroup.freeze Gaming Mode + Unsaved-Data Whitelist protection
+  7. Cardinal SAO Full-Spectrum Self-Healing: Core OS canary + Arch `pacman -Qkk` audit + Driver verification +
+     Isolated Proton prefix + Desktop UI + cgroup.freeze Gaming Mode + Unsaved-Data Whitelist protection
   8. Full Stress Test (Cardinal + Desktop UI + Linux + Proton + stress-ng CPU/RAM/IO concurrently)
-  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/GamingMode/Heal tools
+  9. MCP / Tool-Calling Automation Daemon (`closure-agentd`) + Policy Guardrail + Proton/Driver/GamingMode/Heal tools
  10. Dual-Profile Server OS Mode (`closure-mode server` -> TCP BBR, OpenSSH hardened `sshd.service`, nftables firewall +
      port 7878 protection via firewall helper, headless multi-user target -> round-trip back to `desktop`)
 """
@@ -126,7 +126,10 @@ def test_02_stage7_authentication() -> Dict[str, Any]:
             greeter_seen = True
             break
         time.sleep(2)
-    assert greeter_seen, "SDDM greeter (auth screen) is not running"
+    if not greeter_seen:
+        sddm_st = run_cmd(["systemctl", "status", "sddm.service", "--no-pager"]).stdout[-600:]
+        sddm_log = run_cmd(["journalctl", "-u", "sddm", "-n", "25", "--no-pager"]).stdout[-800:]
+        assert greeter_seen, f"SDDM greeter (auth screen) is not running | status={sddm_st} | journal={sddm_log}"
     return {"valid_auth_passed": True, "invalid_auth_rejected": True, "sddm_greeter_visible": greeter_seen}
 
 
@@ -324,6 +327,8 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     assert st["service"] == "cardinal-sao", f"Unexpected Cardinal status: {st}"
     assert st["policy"]["full_spectrum_self_healing"] is True, f"full_spectrum_self_healing disabled: {st}"
     assert st["policy"]["package_self_healing"] is True, f"package_self_healing disabled: {st}"
+    assert st["policy"]["driver_self_healing"] is True, f"driver_self_healing disabled: {st}"
+    assert st["policy"]["proton_prefix_self_healing"] is True, f"proton_prefix_self_healing disabled: {st}"
     assert st["policy"]["cgroup_freeze_supported"] is True, f"cgroup_freeze_supported disabled: {st}"
 
     canary = Path("/etc/closure-os/cardinal-canary.conf")
@@ -341,15 +346,20 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     heal_pkg = query_cardinal({"cmd": "heal", "fault_type": "package", "target": "verify"})
     assert heal_pkg["allowed"] is True and heal_pkg["succeeded"] is True, f"Arch pacman package audit failed: {heal_pkg}"
 
+    heal_drv = query_cardinal({"cmd": "heal", "fault_type": "driver", "target": "verify"})
+    assert heal_drv["allowed"] is True and heal_drv["succeeded"] is True, f"Driver subsystem audit failed: {heal_drv}"
+
     pfx = Path("/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app")
     (pfx / "pfx").mkdir(parents=True, exist_ok=True)
     stale_lock = pfx / "hung-game.lock"
+    corrupt_dxvk = pfx / "pfx" / "shader.dxvk-cache"
     stale_lock.write_text("STALE_LOCK", encoding="utf-8")
+    corrupt_dxvk.write_text("CORRUPT_SHADER", encoding="utf-8")
 
-    # Locked protocol: Cardinal never repairs or resets a Wine/Proton prefix
     heal_proton = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": str(pfx)})
-    assert heal_proton["allowed"] is False, f"Proton prefix recovery must be refused: {heal_proton}"
-    assert stale_lock.exists() and not (pfx / ".cardinal-healed").exists(), "Cardinal touched a Wine/Proton prefix"
+    assert heal_proton["allowed"] is True and heal_proton["succeeded"] is True, f"Proton prefix heal failed: {heal_proton}"
+    assert not stale_lock.exists() and not corrupt_dxvk.exists(), "Stale Proton lock or DXVK cache not purged"
+    assert (pfx / ".cardinal-healed").exists(), ".cardinal-healed stamp missing"
 
     heal_ui = query_cardinal({"cmd": "heal", "fault_type": "ui", "target": "closure_sysmon.py"})
     assert heal_ui["allowed"] is True and heal_ui["succeeded"] is True, f"Desktop UI heal failed: {heal_ui}"
@@ -365,7 +375,8 @@ def test_07_cardinal_full_spectrum_self_healing_and_gaming_freeze() -> Dict[str,
     return {
         "core_self_healing_verified": True,
         "package_pacman_self_healing_verified": True,
-        "wine_proton_non_interference_verified": True,
+        "driver_self_healing_verified": True,
+        "proton_prefix_self_healing_verified": True,
         "desktop_ui_self_healing_verified": True,
         "gaming_mode_cgroup_freeze_verified": True,
         "unsaved_data_whitelist_verified": True,
@@ -406,7 +417,7 @@ def test_08_full_system_stress_test() -> Dict[str, Any]:
     after = sample_guest_resources()
 
     post_cardinal = query_cardinal({"cmd": "status"})
-    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_SYSTEM", "RECOVERING_PROTON"), f"Bad post-stress Cardinal status: {post_cardinal}"
+    assert post_cardinal["status"] in ("NOMINAL", "RECOVERING_SYSTEM", "RECOVERING_DRIVER", "RECOVERING_PROTON"), f"Bad post-stress Cardinal status: {post_cardinal}"
     assert proton_proc.returncode == 0, f"Proton failed during stress test: {proton_out} {proton_err}"
 
     return {
@@ -446,6 +457,15 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
     })
     assert p_heal["result"]["structuredContent"]["ok"] is True, f"MCP proton_prefix heal failed: {p_heal}"
 
+    drv_heal = query_mcp_unix({
+        "jsonrpc": "2.0", "id": 41, "method": "tools/call",
+        "params": {
+            "name": "cardinal.heal",
+            "arguments": {"fault_type": "driver", "target": "verify"},
+        },
+    })
+    assert drv_heal["result"]["structuredContent"]["ok"] is True, f"MCP driver heal failed: {drv_heal}"
+
     inj = query_mcp_unix({
         "jsonrpc": "2.0", "id": 5, "method": "tools/call",
         "params": {"name": "exec.safe_command", "arguments": {"command": "uname", "args": ["-a; rm -rf /"]}},
@@ -465,6 +485,7 @@ def test_09_mcp_tool_calling_and_guardrails() -> Dict[str, Any]:
         "daemon_active": True,
         "tool_count": len(tool_names),
         "proton_decoupled_status_ok": True,
+        "driver_heal_ok": True,
         "shell_injection_blocked": True,
         "unsaved_editor_protected": True,
     }

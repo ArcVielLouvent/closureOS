@@ -3,16 +3,16 @@
 Closure OS — Unit, Static Syntax & Architectural Contract Tests (Arch Linux Minimal)
 Validates:
   1. Zero Python/Bash/JSON/XML syntax bugs across the ENTIRE repository
-  2. Arch Linux Minimal foundation (`os-release` ID_LIKE=arch, `pacman.conf` multilib, Arch `packages.list`,
-     `firstboot_init.sh` with `autologin` group, LightDM `/etc/lightdm/Xsession`, Polkit-GNOME agent,
-     `org.closureos.power.tlp`, Python 3.13+ native libpam auth import, ArchISO `linux-zen.preset` & `archiso_sys.cfg`)
-  3. Official Closure Logo SVGs & generated PNGs + all 4 Asset Groups
-  4. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Arch `pacman -Qkk`, Server Units `sshd.service`,
+  2. Arch Linux Minimal foundation (`os-release` ID_LIKE=arch, `pacman.conf` multilib, Arch `packages.x86_64`,
+     `firstboot_init.sh`, SDDM PRTS-Crimson config, Polkit-GNOME agent, `org.closureos.power.tlp`,
+     Python 3.13+ native libpam auth import, ArchISO `linux-zen.preset` & `archiso_sys.cfg`)
+  3. Committed PRTS-Crimson assets, themes (GRUB, Plymouth, SDDM, labwc), Quickshell modules, & locked repo layout
+  4. Cardinal SAO Full-Spectrum Self-Healing (Core OS, Arch `pacman -Qkk`, Kernel Drivers, Server Units `sshd.service`,
      Desktop UI, Linux Apps + unsaved-data whitelist, cgroup.freeze Gaming Mode, AND isolated Proton prefix repair)
   5. Integrated OS-Level Proton Subsystem (`binfmt_misc`, MIME handler, `WINEDLLOVERRIDES`, AND decoupled independent
      atomic Proton updater with version slots & rollback separate from OS updates)
   6. Zero-Terminal GUIs: 7-tab Control Hub (`pacman` catalog + Admin Terminal), GTK3 SSD Installer
-     (ArchISO `/run/archiso/bootmnt` filter + direct Polkit argv), 4-Category Rofi, Dunst, 9-Profile Chrome, TLP, PipeWire, BlueZ
+     (ArchISO `/run/archiso/bootmnt` filter + direct Polkit argv), 4-Category Launcher, Dunst, 9-Profile Chrome, TLP, PipeWire, BlueZ
 """
 
 from __future__ import annotations
@@ -38,10 +38,12 @@ from auth import closure_auth_check
 from cardinal.config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
+    DRIVER_SELF_HEALING,
     FULL_SPECTRUM_SELF_HEALING,
     PACKAGE_SELF_HEALING,
+    PROTON_PREFIX_SELF_HEALING,
     UI_LAYER_SELF_HEALING,
-    WINE_PROTON_AUTORECOVERY,
+    is_driver_target,
     is_proton_target,
     is_unsaved_data_protected,
 )
@@ -118,6 +120,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
 
         sddm = (ROOT / "archiso" / "airootfs" / "etc" / "sddm.conf.d" / "10-closure.conf").read_text(encoding="utf-8")
         self.assertIn("Current=prts-crimson", sddm)
+        self.assertIn("QT_QUICK_BACKEND=software", sddm)
         self.assertNotIn("Autologin", sddm)  # the login screen must be shown
         self.assertFalse((ROOT / "config" / "lightdm").exists())
         self.assertFalse((ROOT / "config" / "i3").exists())
@@ -143,6 +146,7 @@ class TestRepositoryStaticIntegrityAndArchFoundation(unittest.TestCase):
             "arch-install-scripts",
             "zram-generator",
             "xorg-xauth",
+            "xf86-video-vesa",
             "polkit",
             "polkit-gnome",
             "network-manager-applet",
@@ -401,12 +405,15 @@ class TestLabwcQuickshellSddmStack(unittest.TestCase):
 class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
     def test_full_spectrum_policy_flags_enabled(self) -> None:
         self.assertTrue(FULL_SPECTRUM_SELF_HEALING)
-        self.assertFalse(WINE_PROTON_AUTORECOVERY)  # locked protocol: zero Wine/Proton interference
+        self.assertTrue(PROTON_PREFIX_SELF_HEALING)
+        self.assertTrue(DRIVER_SELF_HEALING)
         self.assertTrue(APP_LAYER_SELF_HEALING)
         self.assertTrue(UI_LAYER_SELF_HEALING)
         self.assertTrue(PACKAGE_SELF_HEALING)
         for sample in ("GE-Proton10-4", "proton", "umu-run", "dxvk", "vkd3d-proton", "/home/closure/.local/share/closure/proton-prefixes/game1"):
             self.assertTrue(is_proton_target(sample))
+        for drv in ("amdgpu", "iwlwifi", "btusb", "snd_hda_intel"):
+            self.assertTrue(is_driver_target(drv))
 
     def test_state_observer_classifies_all_os_layers(self) -> None:
         obs = StateObserver(CardinalConfig())
@@ -414,6 +421,13 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
         self.assertEqual(obs.classify_log_line("swaybg", "segfault in wlroots").classification, "DESKTOP_UI")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("sshd.service", "failed with result 'core-dump'").classification, "SERVER_SERVICE")  # type: ignore[union-attr]
         self.assertEqual(obs.classify_log_line("NetworkManager.service", "core dumped").classification, "CORE_OS")  # type: ignore[union-attr]
+        ev_drv = obs.classify_log_line("kernel", "iwlwifi firmware: failed to load")
+        assert ev_drv is not None
+        self.assertEqual(ev_drv.classification, "DRIVER")
+        self.assertEqual(ev_drv.target, "iwlwifi")
+        ev_gpu = obs.classify_log_line("amdgpu", "gpu reset ring gfx timeout")
+        assert ev_gpu is not None
+        self.assertEqual(ev_gpu.classification, "DRIVER")
         ev_ed = obs.classify_log_line("code", "out of memory warning")
         assert ev_ed is not None
         self.assertTrue(ev_ed.unsaved_data_protected)
@@ -441,8 +455,7 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
             self.assertFalse(off["gaming_mode"])
             self.assertEqual((cg / "closure-background.slice" / "cgroup.freeze").read_text().strip(), "0")
 
-    def test_cardinal_never_recovers_wine_proton_prefix(self) -> None:
-        """Locked protocol: Wine/Proton is containment-only; dispatcher and helper both refuse prefix repair."""
+    def test_recovery_dispatcher_heals_isolated_proton_prefix_and_drivers(self) -> None:
         helper = ROOT / "src" / "cardinal" / "recovery" / "heal_core.sh"
         os.chmod(helper, os.stat(helper).st_mode | stat.S_IXUSR)
 
@@ -450,17 +463,28 @@ class TestCardinalFullSpectrumSelfHealingAndIntegratedProton(unittest.TestCase):
         shutil.rmtree(prefix_dir, ignore_errors=True)
         (prefix_dir / "pfx").mkdir(parents=True, exist_ok=True)
         stale_lock = prefix_dir / "game.lock"
+        bad_cache = prefix_dir / "pfx" / "broken.dxvk-cache"
         stale_lock.write_text("LOCK", encoding="utf-8")
+        bad_cache.write_text("CORRUPT", encoding="utf-8")
         try:
             with tempfile.TemporaryDirectory() as td:
                 cfg = CardinalConfig(audit_log=Path(td) / "audit.jsonl", recovery_script=helper)
-                res = asyncio.run(RecoveryDispatcher(cfg).dispatch_recovery("proton_prefix", str(prefix_dir)))
-                self.assertFalse(res.allowed)
-                self.assertEqual(res.action, "UNSUPPORTED_FAULT_TYPE")
-            direct = subprocess.run([str(helper), "proton_prefix", str(prefix_dir)], capture_output=True, text=True)
-            self.assertEqual(direct.returncode, 46)
-            self.assertTrue(stale_lock.exists(), "Cardinal must not touch Wine/Proton prefix contents")
-            self.assertFalse((prefix_dir / ".cardinal-healed").exists())
+                dispatcher = RecoveryDispatcher(cfg)
+
+                res = asyncio.run(dispatcher.dispatch_recovery("proton_prefix", str(prefix_dir)))
+                self.assertTrue(res.allowed and res.succeeded, res.message)
+                self.assertEqual(dispatcher.proton_recoveries, 1)
+                self.assertFalse(stale_lock.exists())
+                self.assertFalse(bad_cache.exists())
+                self.assertTrue((prefix_dir / ".cardinal-healed").exists())
+
+                drv_res = asyncio.run(dispatcher.dispatch_recovery("driver", "verify"))
+                self.assertTrue(drv_res.allowed and drv_res.succeeded, drv_res.message)
+                self.assertEqual(dispatcher.driver_recoveries, 1)
+
+                bad_drv = asyncio.run(dispatcher.dispatch_recovery("driver", "bad driver!"))
+                self.assertFalse(bad_drv.allowed)
+                self.assertEqual(bad_drv.action, "INVALID_DRIVER_TARGET")
         finally:
             shutil.rmtree(prefix_dir, ignore_errors=True)
 

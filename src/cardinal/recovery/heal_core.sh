@@ -4,10 +4,11 @@
 #   - unit          : Restart failed Core OS or Server OS systemd services
 #   - file          : Restore tampered/missing core files from golden backups
 #   - package       : Verify Arch Linux packages (`pacman -Dk` / `pacman -Qk` / `pacman -Qkk`), clean stale db.lck safely, & reinstall broken packages
+#   - driver        : Verify udev/hardware subsystems & safely reload recoverable kernel drivers
 #   - cache         : Purge safe temporary OS, journal, & stale app caches
 #   - ui            : Restart crashed Closure Desktop UI (Quickshell shell, swaybg, dunst, SysMon) — Wayland/labwc
 #   - app           : Clean up hung/crashed Linux apps (respects unsaved-data whitelist)
-#   - (Wine/Proton) : OUT of scope. Cardinal never repairs or resets prefixes; cgroups v2 containment only.
+#   - proton_prefix : Isolated Proton prefix repair (scoped wineserver cleanup, stale .lock & shader cache removal)
 set -euo pipefail
 
 FAULT_TYPE="${1:-cache}"
@@ -42,29 +43,49 @@ detect_wayland_display() {
     return 1
 }
 
-# Run a command as the desktop user with the Wayland session environment (non-blocking)
-run_in_desktop() {
-    local user="$1"; shift
+# Launch a detached process in the user's Wayland session without holding caller stdout/stderr pipes
+launch_in_desktop_bg() {
+    local user="$1"
+    shift
     local uid wl
-    uid="$(id -u "${user}")"
+    uid="$(id -u "${user}" 2>/dev/null || true)"
     wl="$(detect_wayland_display "${user}" || true)"
-    [[ -n "${wl}" ]] || return 1
-    runuser -u "${user}" -- env \
-        "XDG_RUNTIME_DIR=/run/user/${uid}" \
-        "WAYLAND_DISPLAY=${wl}" \
-        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
-        XDG_CURRENT_DESKTOP=labwc:wlroots \
-        "$@"
+    [[ -n "${uid}" && -n "${wl}" ]] || return 0
+    if command -v setsid >/dev/null 2>&1; then
+        setsid -f runuser -u "${user}" -- env \
+            "XDG_RUNTIME_DIR=/run/user/${uid}" \
+            "WAYLAND_DISPLAY=${wl}" \
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+            XDG_CURRENT_DESKTOP=labwc:wlroots \
+            "$@" </dev/null >/dev/null 2>&1 || true
+    else
+        nohup runuser -u "${user}" -- env \
+            "XDG_RUNTIME_DIR=/run/user/${uid}" \
+            "WAYLAND_DISPLAY=${wl}" \
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+            XDG_CURRENT_DESKTOP=labwc:wlroots \
+            "$@" </dev/null >/dev/null 2>&1 &
+    fi
 }
 
 notify_desktop() {
     local title="$1"
     local body="$2"
-    local duser
+    local duser uid wl
     duser="$(detect_desktop_user || true)"
-    if [[ -n "${duser}" ]] && command -v notify-send >/dev/null 2>&1; then
-        timeout 3 bash -c "$(declare -f detect_wayland_display run_in_desktop); run_in_desktop \"\$1\" notify-send -a 'Cardinal SAO' -i /usr/share/closure-os/icons/closure-emblem-48.png \"\$2\" \"\$3\"" _ "${duser}" "${title}" "${body}" </dev/null >/dev/null 2>&1 || true
-    fi
+    [[ -n "${duser}" ]] || return 0
+    command -v notify-send >/dev/null 2>&1 || return 0
+    uid="$(id -u "${duser}" 2>/dev/null || true)"
+    wl="$(detect_wayland_display "${duser}" || true)"
+    [[ -n "${uid}" && -n "${wl}" ]] || return 0
+    timeout 3 runuser -u "${duser}" -- env \
+        "XDG_RUNTIME_DIR=/run/user/${uid}" \
+        "WAYLAND_DISPLAY=${wl}" \
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+        XDG_CURRENT_DESKTOP=labwc:wlroots \
+        notify-send -a "Cardinal SAO" \
+        -i /usr/share/closure-os/icons/closure-emblem-48.png \
+        "${title}" "${body}" </dev/null >/dev/null 2>&1 || true
 }
 
 case "${FAULT_TYPE}" in
@@ -102,7 +123,7 @@ case "${FAULT_TYPE}" in
             pacman -Dk >/dev/null 2>&1 || true
             pacman -Qk >/dev/null 2>&1 || true
             pacman -Qkk base systemd glibc >/dev/null 2>&1 || true
-            notify_desktop "Cardinal SAO // Package Audit" "Verifikasi integritas paket Arch (pacman -Qk/-Qkk) selesai."
+            notify_desktop "Cardinal SAO // Package Audit" "Arch package integrity check (pacman -Qk/-Qkk) complete."
             echo "[CARDINAL-HEAL] Arch pacman database & file integrity check complete."
         else
             if ! echo "${TARGET}" | grep -Eq '^[a-z0-9][a-z0-9@._+-]*$'; then
@@ -112,6 +133,63 @@ case "${FAULT_TYPE}" in
             pacman -S --noconfirm "${TARGET}"
             notify_desktop "Cardinal SAO // Package Repaired" "Arch package ${TARGET} reinstalled."
             echo "[CARDINAL-HEAL] Arch package ${TARGET} reinstalled cleanly."
+        fi
+        ;;
+
+    driver)
+        echo "[CARDINAL-HEAL] Running kernel driver & hardware subsystem recovery for: ${TARGET}"
+        if [[ "${TARGET}" == "verify" || "${TARGET}" == "all" ]]; then
+            if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+                if ! systemctl is-active --quiet systemd-udevd.service 2>/dev/null; then
+                    systemctl reset-failed systemd-udevd.service 2>/dev/null || true
+                    systemctl restart systemd-udevd.service 2>/dev/null || true
+                fi
+            fi
+            if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
+                udevadm settle --timeout=5 >/dev/null 2>&1 || true
+                udevadm trigger --action=change >/dev/null 2>&1 || true
+            fi
+            notify_desktop "Cardinal SAO // Driver Audit" "Hardware driver & udev subsystem verification complete."
+            echo "[CARDINAL-HEAL] Kernel driver & udev subsystem verification complete."
+        else
+            if ! echo "${TARGET}" | grep -Eq '^[a-zA-Z0-9_.-]+$'; then
+                echo "[CARDINAL-HEAL] Invalid kernel driver target: ${TARGET}" >&2
+                exit 47
+            fi
+            MOD_NORM="${TARGET//-/_}"
+            # Never force-unload critical rootfs/storage/live-GPU modules in active use
+            case "${MOD_NORM}" in
+                ext4|overlay|squashfs|nvme|ahci|sd_mod|virtio_blk|virtio_pci|amdgpu|radeon|drm|bochs)
+                    if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
+                        udevadm trigger --action=change >/dev/null 2>&1 || true
+                    fi
+                    echo "[CARDINAL-HEAL] Triggered non-disruptive udev rebind for active core driver: ${TARGET}"
+                    ;;
+                *)
+                    if [[ -r "/sys/module/${MOD_NORM}/refcnt" ]]; then
+                        REFCNT="$(cat "/sys/module/${MOD_NORM}/refcnt" 2>/dev/null || echo 1)"
+                        if [[ "${REFCNT}" == "0" ]] && command -v modprobe >/dev/null 2>&1; then
+                            modprobe -r "${TARGET}" >/dev/null 2>&1 || true
+                            modprobe "${TARGET}" >/dev/null 2>&1 || true
+                        fi
+                    elif command -v modprobe >/dev/null 2>&1; then
+                        modprobe "${TARGET}" >/dev/null 2>&1 || true
+                    fi
+                    if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
+                        udevadm trigger --action=change >/dev/null 2>&1 || true
+                    fi
+                    case "${MOD_NORM}" in
+                        btusb|hci*)
+                            systemctl try-restart bluetooth.service >/dev/null 2>&1 || true
+                            ;;
+                        iwlwifi|rtw88|ath*)
+                            systemctl try-restart NetworkManager.service >/dev/null 2>&1 || true
+                            ;;
+                    esac
+                    echo "[CARDINAL-HEAL] Driver recovery routine completed for: ${TARGET}"
+                    ;;
+            esac
+            notify_desktop "Cardinal SAO // Driver Recovered" "Driver recovery routine completed for ${TARGET}."
         fi
         ;;
 
@@ -132,7 +210,7 @@ case "${FAULT_TYPE}" in
             quickshell|qs)
                 pkill -x qs 2>/dev/null || pkill -x quickshell 2>/dev/null || true
                 if [[ -n "${DUSER}" ]]; then
-                    run_in_desktop "${DUSER}" nohup qs -c prts -d </dev/null >/dev/null 2>&1 || true
+                    launch_in_desktop_bg "${DUSER}" qs -c prts -d
                 fi
                 notify_desktop "Cardinal SAO // UI Recovered" "Shell Quickshell (Dock/HUD/Companion) restarted."
                 echo "[CARDINAL-HEAL] Quickshell desktop shell recovered."
@@ -141,21 +219,21 @@ case "${FAULT_TYPE}" in
                 pkill -x swaybg 2>/dev/null || true
                 if [[ -n "${DUSER}" ]]; then
                     WALL="/usr/share/closure-os/wallpapers/prts-obsidian-emblem.png"
-                    run_in_desktop "${DUSER}" nohup swaybg -i "${WALL}" -m fill </dev/null >/dev/null 2>&1 || true
+                    launch_in_desktop_bg "${DUSER}" swaybg -i "${WALL}" -m fill
                 fi
                 echo "[CARDINAL-HEAL] Wallpaper daemon swaybg recovered."
                 ;;
             dunst)
                 pkill -x dunst 2>/dev/null || true
                 if [[ -n "${DUSER}" ]]; then
-                    run_in_desktop "${DUSER}" nohup dunst -config /etc/closure-os/dunst/dunstrc </dev/null >/dev/null 2>&1 || true
+                    launch_in_desktop_bg "${DUSER}" dunst -config /etc/closure-os/dunst/dunstrc
                 fi
                 echo "[CARDINAL-HEAL] Notification daemon dunst recovered."
                 ;;
             closure_sysmon.py)
                 pkill -f "/usr/lib/closure-os/ui/closure_sysmon.py" 2>/dev/null || true
                 if [[ -n "${DUSER}" ]]; then
-                    run_in_desktop "${DUSER}" nohup /usr/bin/python3 /usr/lib/closure-os/ui/closure_sysmon.py </dev/null >/dev/null 2>&1 || true
+                    launch_in_desktop_bg "${DUSER}" /usr/bin/python3 /usr/lib/closure-os/ui/closure_sysmon.py
                 fi
                 echo "[CARDINAL-HEAL] System monitor recovered."
                 ;;
@@ -180,9 +258,22 @@ case "${FAULT_TYPE}" in
         ;;
 
     proton_prefix)
-        # "Zero Wine/Proton interference" protocol: prefixes and runtimes are outside auto-recovery.
-        echo "[CARDINAL-HEAL] Wine/Proton prefix is outside Cardinal scope (cgroups v2 containment only): ${TARGET}" >&2
-        exit 46
+        if ! echo "${TARGET}" | grep -Eq '^(/home/[^/]+/\.local/share/closure/(proton-prefixes|prefixes)/|/tmp/closure-proton-)'; then
+            echo "[CARDINAL-HEAL] Rejected unauthorized Proton prefix path: ${TARGET}" >&2
+            exit 44
+        fi
+        echo "[CARDINAL-HEAL] Running isolated Proton prefix self-healing on: ${TARGET}"
+        mkdir -p "${TARGET}/pfx/drive_c"
+
+        if command -v wineserver >/dev/null 2>&1; then
+            WINEPREFIX="${TARGET}/pfx" wineserver -k 2>/dev/null || true
+            WINEPREFIX="${TARGET}" wineserver -k 2>/dev/null || true
+        fi
+
+        find "${TARGET}" -maxdepth 4 \( -name "*.lock" -o -name "*.dxvk-cache" -o -name "vkd3d-proton.cache*" -o -name "*.corrupt" \) -delete 2>/dev/null || true
+        date -u +"%Y-%m-%dT%H:%M:%SZ" > "${TARGET}/.cardinal-healed"
+        notify_desktop "Cardinal SAO // Proton Prefix Healed" "Isolated Proton prefix $(basename "${TARGET}") healed safely."
+        echo "[CARDINAL-HEAL] Isolated Proton prefix '${TARGET}' healed cleanly without affecting OS or other prefixes."
         ;;
 
     *)

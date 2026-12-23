@@ -36,7 +36,7 @@ def _query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"status": "OFFLINE", "error": f"Cardinal socket not found at {CARDINAL_SOCK}"}
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(6.0)
+            s.settimeout(30.0)
             s.connect(str(CARDINAL_SOCK))
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             raw = s.recv(65536).decode("utf-8", errors="ignore")
@@ -65,12 +65,12 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         "name": "cardinal.heal",
         "description": (
             "Dispatch full-spectrum Cardinal SAO self-healing across Core OS, Arch Linux packages (`pacman -Qkk`), "
-            "Server units, Desktop UI, Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
+            "kernel drivers, Server units, Desktop UI, Linux apps (with unsaved-data whitelist), and isolated Proton prefixes."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"]},
+                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "driver", "cache", "ui", "app", "proton_prefix"]},
                 "target": {"type": "string"},
                 "dry_run": {"type": "boolean", "default": False},
             },
@@ -80,11 +80,11 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "cardinal.heal_core",
-        "description": "Backward-compatible alias of cardinal.heal supporting full-spectrum OS, Package, UI, App, and Proton recovery.",
+        "description": "Backward-compatible alias of cardinal.heal supporting full-spectrum OS, Package, Driver, UI, App, and Proton recovery.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "cache", "ui", "app", "proton_prefix"]},
+                "fault_type": {"type": "string", "enum": ["unit", "file", "package", "driver", "cache", "ui", "app", "proton_prefix"]},
                 "target": {"type": "string"},
                 "dry_run": {"type": "boolean", "default": False},
             },

@@ -3,11 +3,12 @@
 Cardinal SAO Main Event-Driven Daemon for Closure OS (Arch Linux Minimal).
 Provides full-spectrum autonomous self-healing across the ENTIRE OS:
   - Core OS units, files, Arch Linux package integrity (`pacman -Qkk`), & kernel PSI containment
+  - Kernel & hardware driver verification and safe module recovery
   - Server OS units (sshd.service, nftables.service, fail2ban.service)
   - Gaming Mode (`cgroup.freeze` on `closure-background.slice`)
-  - Desktop UI widgets (TopBar, Dock, HUD, Companion, SysMon, Picom, Dunst)
+  - Desktop UI components (Quickshell, swaybg, dunst, SysMon)
   - Native Linux applications (with unsaved-data whitelist protection)
-  - Wine/Proton: containment cgroups v2 saja (NOL auto-recovery / reset prefix — protokol terkunci)
+  - Integrated Proton isolated prefixes (stale lock/shader cache cleanup & scoped wineserver recovery)
 """
 
 from __future__ import annotations
@@ -23,9 +24,10 @@ from typing import Any, Dict, List
 from .config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
+    DRIVER_SELF_HEALING,
     FULL_SPECTRUM_SELF_HEALING,
     PACKAGE_SELF_HEALING,
-    WINE_PROTON_AUTORECOVERY,
+    PROTON_PREFIX_SELF_HEALING,
     UI_LAYER_SELF_HEALING,
 )
 from .containment_controller import ContainmentController
@@ -63,10 +65,11 @@ class CardinalDaemon:
                 "full_spectrum_self_healing": FULL_SPECTRUM_SELF_HEALING,
                 "core_os_self_healing": True,
                 "package_self_healing": PACKAGE_SELF_HEALING,
+                "driver_self_healing": DRIVER_SELF_HEALING,
                 "server_service_self_healing": True,
                 "desktop_ui_self_healing": UI_LAYER_SELF_HEALING,
                 "linux_app_self_healing": APP_LAYER_SELF_HEALING,
-                "proton_prefix_self_healing": WINE_PROTON_AUTORECOVERY,
+                "proton_prefix_self_healing": PROTON_PREFIX_SELF_HEALING,
                 "cgroup_freeze_supported": True,
                 "unsaved_data_whitelist_enabled": True,
             },
@@ -81,8 +84,10 @@ class CardinalDaemon:
             "counters": {
                 "total_recoveries": self.recovery.total_recoveries,
                 "core_recoveries": self.recovery.core_recoveries,
+                "driver_recoveries": self.recovery.driver_recoveries,
                 "ui_recoveries": self.recovery.ui_recoveries,
                 "app_recoveries": self.recovery.app_recoveries,
+                "proton_recoveries": self.recovery.proton_recoveries,
                 "protected_whitelist_skips": self.recovery.protected_whitelist_skips,
             },
             "recent_events": self.recent_events[-10:],
@@ -105,6 +110,12 @@ class CardinalDaemon:
             self._record_event({"action": res.action, "target": res.target, "succeeded": res.succeeded})
             self.status = "NOMINAL" if res.succeeded else "DEGRADED"
 
+        elif ev.classification == "DRIVER":
+            self.status = "RECOVERING_DRIVER"
+            res = await self.recovery.dispatch_recovery("driver", ev.target)
+            self._record_event({"action": res.action, "target": res.target, "succeeded": res.succeeded})
+            self.status = "NOMINAL" if res.succeeded else "DEGRADED"
+
         elif ev.classification == "DESKTOP_UI":
             self.status = "RECOVERING_UI"
             res = await self.recovery.dispatch_recovery("ui", ev.target)
@@ -112,18 +123,18 @@ class CardinalDaemon:
             self.status = "NOMINAL"
 
         elif ev.classification == "PROTON_APP":
-            # Zero-interference protocol: no recovery or reset of Wine/Proton prefixes or runtimes.
-            # Cardinal only isolates through cgroups v2 so the failure cannot spread to the host OS.
-            self.status = "CONTAINING_PROTON"
+            self.status = "RECOVERING_PROTON"
             action = self.containment.apply_psi_containment(
                 self.observer.read_psi().mem_some_avg10, is_proton_event=True
             )
+            prefix_target = str(self.cfg.proton_prefix_root / "default")
+            res = await self.recovery.dispatch_recovery("proton_prefix", prefix_target)
             self._record_event(
                 {
                     "containment": action.action,
-                    "action": "CONTAIN_ONLY",
-                    "target": ev.target,
-                    "succeeded": True,
+                    "action": res.action,
+                    "target": res.target,
+                    "succeeded": res.succeeded,
                 }
             )
             self.status = "NOMINAL"

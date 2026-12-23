@@ -1,4 +1,4 @@
-"""Full-Spectrum Configuration for Cardinal SAO on Closure OS (Arch Minimal: OS + pacman + UI + Apps + Server + Proton)."""
+"""Full-Spectrum Configuration for Cardinal SAO on Closure OS (Arch Minimal: OS + pacman + Drivers + UI + Apps + Server + Proton)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import FrozenSet, Tuple
 
 # Full-Spectrum Self-Healing Policy Flags
 FULL_SPECTRUM_SELF_HEALING: bool = True
-# Locked protocol: Cardinal NEVER repairs or resets a Wine/Proton prefix or runtime.
-WINE_PROTON_AUTORECOVERY: bool = False
+PROTON_PREFIX_SELF_HEALING: bool = True
+DRIVER_SELF_HEALING: bool = True
 APP_LAYER_SELF_HEALING: bool = True
 UI_LAYER_SELF_HEALING: bool = True
 PACKAGE_SELF_HEALING: bool = True
@@ -31,6 +31,28 @@ PROTON_RUNTIME_TOKENS: FrozenSet[str] = frozenset(
         "proton-prefixes",
         ".wine",
         "pfx",
+    }
+)
+
+# Kernel / hardware driver modules & subsystem tokens eligible for safe driver recovery
+DRIVER_TOKENS: FrozenSet[str] = frozenset(
+    {
+        "amdgpu",
+        "radeon",
+        "drm",
+        "iwlwifi",
+        "rtw88",
+        "ath9k",
+        "ath10k",
+        "ath11k",
+        "btusb",
+        "snd_hda_intel",
+        "xhci_hcd",
+        "nvme",
+        "ahci",
+        "uvcvideo",
+        "r8169",
+        "e1000e",
     }
 )
 
@@ -112,7 +134,8 @@ class CardinalConfig:
     integrity_interval_sec: float = 30.0
 
     full_spectrum_self_healing: bool = FULL_SPECTRUM_SELF_HEALING
-    wine_proton_autorecovery: bool = WINE_PROTON_AUTORECOVERY
+    proton_prefix_self_healing: bool = PROTON_PREFIX_SELF_HEALING
+    driver_self_healing: bool = DRIVER_SELF_HEALING
     app_layer_self_healing: bool = APP_LAYER_SELF_HEALING
     ui_layer_self_healing: bool = UI_LAYER_SELF_HEALING
     package_self_healing: bool = PACKAGE_SELF_HEALING
@@ -121,6 +144,19 @@ class CardinalConfig:
 def is_proton_target(identifier: str) -> bool:
     low = identifier.lower()
     return any(tok in low for tok in PROTON_RUNTIME_TOKENS)
+
+
+def is_driver_target(identifier: str) -> bool:
+    low = identifier.lower()
+    return any(tok in low for tok in DRIVER_TOKENS)
+
+
+def extract_driver_token(text: str) -> str | None:
+    low = text.lower()
+    for tok in sorted(DRIVER_TOKENS, key=len, reverse=True):
+        if tok in low:
+            return tok
+    return None
 
 
 def is_unsaved_data_protected(process_or_app: str) -> bool:

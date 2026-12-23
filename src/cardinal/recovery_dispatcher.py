@@ -1,14 +1,17 @@
-"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Arch Minimal: Core OS + pacman + UI + Apps + Server + Proton)."""
+"""Full-Spectrum Asynchronous Recovery Dispatcher for Closure OS (Arch Minimal: Core OS + pacman + Drivers + UI + Apps + Server + Proton)."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Dict
 
 from .config import CardinalConfig, is_unsaved_data_protected
+
+DRIVER_TARGET_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 
 
 @dataclass
@@ -27,22 +30,31 @@ class RecoveryDispatcher:
       - `unit`         : restarts failed Core OS or enabled Server OS systemd units
       - `file`         : restores tampered/missing core OS files from immutable golden backups
       - `package`      : verifies Arch Linux package integrity (`pacman -Qkk` / `pacman -Dk`) & repairs broken packages
+      - `driver`       : verifies hardware/udev subsystems & safely reloads recoverable kernel drivers
       - `cache`        : cleans safe temporary OS, journal, and stale app caches
-      - `ui`           : restarts crashed Closure Desktop UI widgets (TopBar, Dock, HUD, Companion, Picom, Dunst)
+      - `ui`           : restarts crashed Closure Desktop UI components (Quickshell, swaybg, dunst, SysMon)
       - `app`          : recovers hung/crashed Linux apps while protecting unsaved-data editors via whitelist
-      - (Wine/Proton is not handled: containment only, see containment_controller.py)
+      - `proton_prefix`: isolated Proton prefix self-healing (scoped wineserver cleanup, stale locks & shader caches)
     """
 
     def __init__(self, cfg: CardinalConfig) -> None:
         self.cfg = cfg
         self.core_recoveries: int = 0
+        self.driver_recoveries: int = 0
         self.ui_recoveries: int = 0
         self.app_recoveries: int = 0
+        self.proton_recoveries: int = 0
         self.protected_whitelist_skips: int = 0
 
     @property
     def total_recoveries(self) -> int:
-        return self.core_recoveries + self.ui_recoveries + self.app_recoveries
+        return (
+            self.core_recoveries
+            + self.driver_recoveries
+            + self.ui_recoveries
+            + self.app_recoveries
+            + self.proton_recoveries
+        )
 
     def _audit(self, record: Dict[str, object]) -> None:
         try:
@@ -53,7 +65,7 @@ class RecoveryDispatcher:
             pass
 
     async def dispatch_recovery(self, fault_type: str, target: str) -> RecoveryResult:
-        valid_types = ("unit", "file", "package", "cache", "ui", "app")
+        valid_types = ("unit", "file", "package", "driver", "cache", "ui", "app", "proton_prefix")
         if fault_type not in valid_types:
             res = RecoveryResult(
                 fault_type=fault_type,
@@ -79,6 +91,18 @@ class RecoveryDispatcher:
                 )
                 self._audit({"event": "recovery_skipped", "target": target, "action": res.action})
                 return res
+
+        if fault_type == "driver" and target not in ("verify", "all") and not DRIVER_TARGET_RE.match(target):
+            res = RecoveryResult(
+                fault_type=fault_type,
+                target=target,
+                allowed=False,
+                succeeded=False,
+                action="INVALID_DRIVER_TARGET",
+                message=f"Driver target '{target}' contains unsupported characters.",
+            )
+            self._audit({"event": "recovery_rejected", "fault_type": fault_type, "target": target, "action": res.action})
+            return res
 
         if fault_type == "app" and is_unsaved_data_protected(target):
             self.protected_whitelist_skips += 1
@@ -115,15 +139,34 @@ class RecoveryDispatcher:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await proc.communicate()
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=45.0)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            res = RecoveryResult(
+                fault_type=fault_type,
+                target=target,
+                allowed=True,
+                succeeded=False,
+                action="HEAL_TIMEOUT",
+                message=f"Recovery helper timed out after 45s for {fault_type}:{target}",
+            )
+            self._audit({"event": "recovery_timeout", "fault_type": fault_type, "target": target})
+            return res
+
         ok = proc.returncode == 0
         if ok:
             if fault_type in ("unit", "file", "package", "cache"):
                 self.core_recoveries += 1
+            elif fault_type == "driver":
+                self.driver_recoveries += 1
             elif fault_type == "ui":
                 self.ui_recoveries += 1
             elif fault_type == "app":
                 self.app_recoveries += 1
+            elif fault_type == "proton_prefix":
+                self.proton_recoveries += 1
 
         res = RecoveryResult(
             fault_type=fault_type,
