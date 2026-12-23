@@ -13,4 +13,4 @@ ConfigFile=theme.conf
 TranslationsDirectory=translations
 Theme-Id=prts-crimson
 Theme-API=2.0
-QTVersion=6
+QtVersion=6

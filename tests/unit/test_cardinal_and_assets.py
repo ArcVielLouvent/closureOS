@@ -343,7 +343,7 @@ class TestLabwcQuickshellSddmStack(unittest.TestCase):
     def test_sddm_theme_contract(self) -> None:
         d = ROOT / "themes" / "sddm-prts-crimson"
         meta = (d / "metadata.desktop").read_text(encoding="utf-8")
-        for token in ("MainScript=Main.qml", "ConfigFile=theme.conf", "QTVersion=6", "Theme-Id=prts-crimson"):
+        for token in ("MainScript=Main.qml", "ConfigFile=theme.conf", "QtVersion=6", "Theme-Id=prts-crimson"):
             self.assertIn(token, meta)
         main = (d / "Main.qml").read_text(encoding="utf-8")
         for token in ("sddm.login(", "onLoginFailed", "userModel", "sessionModel", "sddm.powerOff()", "echoMode: TextInput.Password"):
