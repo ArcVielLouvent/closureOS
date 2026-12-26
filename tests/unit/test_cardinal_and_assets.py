@@ -248,12 +248,12 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
 
         for fname in set(re.findall(r'"([\w-]+\.png)"', script)):
             self.assertTrue((ROOT / "assets" / "plymouth" / fname).exists(), f"Plymouth sprite is missing: {fname}")
-        for i in range(8):
-            self.assertTrue((ROOT / "assets" / "plymouth" / f"reveal-spoke-{i}.png").exists())
-        for i in range(6):
-            self.assertTrue((ROOT / "assets" / "plymouth" / f"reveal-shard-{i}.png").exists())
+        for kind, count in (("blade-a", 4), ("blade-b", 4), ("tri-a", 4), ("tri-b", 6)):
+            for i in range(count):
+                self.assertTrue((ROOT / "assets" / "plymouth" / f"{kind}-{i}.png").exists())
+            self.assertIn(f"{kind.replace('-', '_')}_n = {count};", script)  # geometry block is generated
         self.assertNotIn(".Rotate(", script)  # Plymouth clips rotated images
-        for marker in ("Phase 1", "Phase 2", "Phase 3", "SetRefreshFunction", "SetBootProgressFunction", "SetQuitFunction"):
+        for marker in ("01 Init", "02 Loading", "03 Reveal", "closure-reveal", "SetRefreshFunction", "SetBootProgressFunction", "SetQuitFunction"):
             self.assertIn(marker, script)
         self.assertEqual(script.count("{"), script.count("}"))
         self.assertEqual(script.count("("), script.count(")"))
@@ -310,9 +310,12 @@ class TestLabwcQuickshellSddmStack(unittest.TestCase):
         self.assertIn("window.active.border.color: #e60026", themerc)
         self.assertIn("border.width: 2", themerc)
         autostart = (ROOT / "themes" / "labwc-prts-crimson" / "autostart").read_text(encoding="utf-8")
-        for token in ("swaybg", "qs -c prts", "dunst", "polkit-gnome-authentication-agent-1", "nm-applet"):
+        for token in ("swaybg", "qs -c prts", "polkit-gnome-authentication-agent-1", "nm-applet"):
             self.assertIn(token, autostart)
         self.assertNotIn("i3", autostart.split())
+        # notifications: the shell draws them, dunst is the fallback when the shell stops
+        self.assertIn("NotificationServer", (ROOT / "shell" / "modules" / "Notifications.qml").read_text(encoding="utf-8"))
+        self.assertIn("dunstrc", (ROOT / "shell" / "scripts" / "closure-shell-guard").read_text(encoding="utf-8"))
 
     def test_quickshell_entrypoint_loads_four_modules_and_tokens(self) -> None:
         shell = (ROOT / "shell" / "shell.qml").read_text(encoding="utf-8")

@@ -1,232 +1,186 @@
-// Closure OS — left vertical Dock (6 white monochrome icons + emblem) and Power menu.
+// Closure OS — left dock. Slides in, magnifies under the pointer, shows a sliding label,
+// marks running programs and pulses while a program is still starting.
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs
+import qs.widgets
 
 Scope {
     id: root
 
     readonly property var items: [
-        { icon: "terminal.svg", tip: "Terminal", cmd: ["alacritty"] },
-        { icon: "browser.svg", tip: "Browser (9 Chrome profiles)", cmd: ["python3", Theme.libDir + "/ui/chrome_profile_manager.py", "--launch", "profile-1"] },
-        { icon: "files.svg", tip: "File Manager", cmd: ["pcmanfm"] },
-        { icon: "code.svg", tip: "VS Code", cmd: ["code"] },
-        { icon: "settings.svg", tip: "System Settings", cmd: ["python3", Theme.libDir + "/compat/closure_app_hub.py"] },
-        { icon: "power.svg", tip: "Power", cmd: [] }
+        { id: "apps", icon: "apps.svg", tip: "Applications", sub: "Super + Space" },
+        { id: "terminal", icon: "terminal.svg", tip: "Terminal", sub: "Super + Return", cmd: ["alacritty"], match: "^alacritty$" },
+        { id: "browser", icon: "browser.svg", tip: "Browser", sub: "9 isolated profiles", match: "chrom|firefox",
+          cmd: ["python3", Theme.libDir + "/ui/chrome_profile_manager.py", "--launch", "profile-1"] },
+        { id: "files", icon: "files.svg", tip: "Files", sub: "Super + E", cmd: ["pcmanfm"], match: "pcmanfm" },
+        { id: "code", icon: "code.svg", tip: "VS Code", sub: "Super + C", cmd: ["code"], match: "^code" },
+        { id: "store", icon: "store.svg", tip: "Install apps", sub: "Linux and Windows", tab: "packages" },
+        { id: "settings", icon: "settings.svg", tip: "Control Hub", sub: "Super + I", tab: "monitor", match: "closure-control-hub|closure_app_hub" },
+        { id: "power", icon: "power.svg", tip: "Power", sub: "Lock, restart, shut down" }
     ]
 
-    // ------------------------------------------------------------------ Dock
+    function activate(item, button) {
+        if (item.id === "apps")
+            UiState.toggle("launcherOpen");
+        else if (item.id === "power")
+            UiState.toggle("powerOpen");
+        else if (item.tab) {
+            var w = item.tab === "monitor" ? Apps.find(item.match) : null;
+            if (w)
+                w.activate();
+            else
+                Apps.hub(item.tab);
+        } else if (button === Qt.MiddleButton)
+            Apps.launch(item.tip, item.cmd, item.id);
+        else
+            Apps.open(item.tip, item.cmd, item.id, item.match);
+    }
+
     Variants {
         model: Quickshell.screens
 
         PanelWindow {
+            id: win
             required property var modelData
             screen: modelData
 
+            property int hoveredIndex: -1
+
             anchors.left: true
-            implicitWidth: Theme.dockWidth + Theme.gap
-            implicitHeight: dockColumn.implicitHeight + 40
+            implicitWidth: 280
+            implicitHeight: column.implicitHeight + 36
             exclusiveZone: Theme.dockWidth + Theme.gap
             color: "transparent"
             WlrLayershell.namespace: "closure-dock"
+            mask: Region { item: body }
 
-            Shape {
-                id: panelShape
-                anchors.fill: parent
-                anchors.rightMargin: Theme.gap
-                preferredRendererType: Shape.CurveRenderer
+            Frame {
+                id: body
+                width: Theme.dockWidth
+                height: parent.height
+                x: UiState.revealed ? 0 : -width - 4
+                cutTopRight: Theme.chamfer
+                cutBottomRight: Theme.chamfer
+                cutBottomLeft: 0
+                Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
 
-                // Panel fill (sharp-cut right corners, as in the UI reference)
-                ShapePath {
-                    strokeColor: "transparent"
-                    fillColor: Theme.panel
-                    startX: 0
-                    startY: 0
-                    PathLine { x: panelShape.width - Theme.chamfer; y: 0 }
-                    PathLine { x: panelShape.width; y: Theme.chamfer }
-                    PathLine { x: panelShape.width; y: panelShape.height - Theme.chamfer }
-                    PathLine { x: panelShape.width - Theme.chamfer; y: panelShape.height }
-                    PathLine { x: 0; y: panelShape.height }
-                    PathLine { x: 0; y: 0 }
-                }
-                // Sharp red frame
-                ShapePath {
-                    strokeColor: Theme.crimson
-                    strokeWidth: Theme.border
-                    fillColor: "transparent"
-                    startX: 0
-                    startY: 0
-                    PathLine { x: panelShape.width - Theme.chamfer; y: 0 }
-                    PathLine { x: panelShape.width; y: Theme.chamfer }
-                    PathLine { x: panelShape.width; y: panelShape.height - Theme.chamfer }
-                    PathLine { x: panelShape.width - Theme.chamfer; y: panelShape.height }
-                    PathLine { x: 0; y: panelShape.height }
-                }
-            }
-
-            Column {
-                id: dockColumn
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.dockWidth - 18
-                spacing: 6
-
-                // PRTS emblem: opens the >_ command palette
-                Item {
-                    width: parent.width
-                    height: 46
-                    Image {
-                        anchors.centerIn: parent
-                        source: Theme.iconDir + "closure-emblem.svg"
-                        sourceSize.height: 30
-                        fillMode: Image.PreserveAspectFit
-                        opacity: emblemArea.containsMouse ? 1.0 : 0.85
-                    }
-                    MouseArea {
-                        id: emblemArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: UiState.launcherOpen = !UiState.launcherOpen
-                    }
-                }
-
-                Rectangle { width: parent.width; height: 1; color: Theme.line }
-
-                Repeater {
-                    model: root.items
-
-                    delegate: Item {
-                        id: cell
-                        required property var modelData
-                        required property int index
-                        width: dockColumn.width
-                        height: 46
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: area.containsMouse ? "#26e60026" : "transparent"
-                            border.color: area.containsMouse ? Theme.crimson : "transparent"
-                            border.width: 1
-                        }
-                        Rectangle {
-                            visible: area.containsMouse
-                            x: -8
-                            width: 3
-                            height: parent.height
-                            color: Theme.crimsonBright
-                        }
-                        Image {
-                            anchors.centerIn: parent
-                            source: Theme.iconDir + cell.modelData.icon
-                            sourceSize.width: Theme.dockIcon
-                            sourceSize.height: Theme.dockIcon
-                            opacity: area.containsMouse ? 1.0 : 0.88
-                        }
-                        MouseArea {
-                            id: area
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (cell.modelData.cmd.length === 0)
-                                    UiState.powerOpen = !UiState.powerOpen;
-                                else
-                                    Quickshell.execDetached(cell.modelData.cmd);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ Power menu (overlay)
-    Variants {
-        model: Quickshell.screens
-
-        PanelWindow {
-            id: powerWin
-            required property var modelData
-            screen: modelData
-            visible: UiState.powerOpen
-
-            anchors { top: true; bottom: true; left: true; right: true }
-            exclusionMode: ExclusionMode.Ignore
-            color: Theme.scrim
-            focusable: true
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.namespace: "closure-power"
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: UiState.powerOpen = false
-            }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: powerRow.implicitWidth + 56
-                height: 168
-                color: Theme.charcoal
-                border.color: Theme.crimson
-                border.width: Theme.border
-
-                Text {
-                    anchors.top: parent.top
-                    anchors.topMargin: 14
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "// POWER"
-                    color: Theme.textSecondary
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.fontSmall + 1
-                    font.letterSpacing: 3
-                }
-
-                Row {
-                    id: powerRow
+                Column {
+                    id: column
                     anchors.centerIn: parent
-                    anchors.verticalCenterOffset: 12
-                    spacing: 14
+                    spacing: 4
+
+                    // Closure's pet: opens the applications palette
+                    Press {
+                        width: 50
+                        height: 52
+                        onClicked: UiState.toggle("launcherOpen")
+                        Image {
+                            id: emblem
+                            anchors.centerIn: parent
+                            source: Theme.iconDir + "closure-emblem.svg"
+                            sourceSize.height: 72
+                            height: 36
+                            width: 36
+                            mipmap: true
+                            rotation: parent.parent.hovered ? -8 : 0
+                            Behavior on rotation { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 3 } }
+                        }
+                    }
+
+                    Rectangle { width: 40; height: 1; color: Theme.line; anchors.horizontalCenter: parent.horizontalCenter }
 
                     Repeater {
-                        model: [
-                            { label: "LOCK", cmd: ["swaylock", "-f", "-C", "/etc/closure-os/labwc/swaylock.conf"] },
-                            { label: "LOG OUT", cmd: ["labwc", "--exit"] },
-                            { label: "RESTART", cmd: ["systemctl", "reboot"] },
-                            { label: "SHUT DOWN", cmd: ["systemctl", "poweroff"] }
-                        ]
-                        delegate: Rectangle {
-                            id: btn
+                        model: root.items
+
+                        delegate: Item {
+                            id: cell
                             required property var modelData
-                            width: 104
-                            height: 62
-                            color: btnArea.containsMouse ? Theme.crimson : "transparent"
-                            border.color: btnArea.containsMouse ? Theme.crimsonBright : Theme.line
-                            border.width: 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: btn.modelData.label
-                                color: Theme.textPrimary
-                                font.family: Theme.mono
-                                font.pixelSize: Theme.fontBody
-                                font.letterSpacing: 2
+                            required property int index
+                            readonly property bool running: Apps.windows.length >= 0 && Apps.find(modelData.match) !== null
+                            readonly property bool starting: Apps.launching !== "" && Apps.launchingId === modelData.id
+                            readonly property bool focused: {
+                                var t = ToplevelManager.activeToplevel;
+                                return !!(t && modelData.match && new RegExp(modelData.match, "i").test(t.appId));
                             }
-                            MouseArea {
-                                id: btnArea
+                            width: 50
+                            height: 46
+
+                            Press {
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    UiState.powerOpen = false;
-                                    Quickshell.execDetached(btn.modelData.cmd);
+                                active: cell.modelData.id === "power" && UiState.powerOpen
+                                onClicked: mouse => root.activate(cell.modelData, mouse.button)
+                                onHoveredChanged: {
+                                    if (hovered)
+                                        win.hoveredIndex = cell.index;
+                                    else if (win.hoveredIndex === cell.index)
+                                        win.hoveredIndex = -1;
                                 }
+
+                                Glyph {
+                                    id: glyph
+                                    anchors.centerIn: parent
+                                    name: cell.modelData.icon
+                                    size: Theme.dockIcon
+                                    // neighbours of the hovered icon swell a little too
+                                    scale: win.hoveredIndex === cell.index ? 1.22
+                                         : (Math.abs(win.hoveredIndex - cell.index) === 1 && win.hoveredIndex >= 0 ? 1.08 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
+
+                                    SequentialAnimation on anchors.verticalCenterOffset {
+                                        running: cell.starting
+                                        loops: Animation.Infinite
+                                        alwaysRunToEnd: true
+                                        NumberAnimation { to: -8; duration: 260; easing.type: Easing.OutQuad }
+                                        NumberAnimation { to: 0; duration: 320; easing.type: Easing.OutBounce }
+                                    }
+                                }
+                            }
+
+                            // running / focused marker
+                            Rectangle {
+                                x: -6
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 3
+                                height: cell.focused ? 26 : (cell.running ? 10 : (win.hoveredIndex === cell.index ? 18 : 0))
+                                color: cell.focused || win.hoveredIndex === cell.index ? Theme.crimsonBright : Theme.textSecondary
+                                Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
+                                Behavior on color { ColorAnimation { duration: Theme.normal } }
                             }
                         }
                     }
+                }
+            }
+
+            // Label that slides out next to the hovered icon
+            Frame {
+                id: tip
+                readonly property var item: win.hoveredIndex >= 0 ? root.items[win.hoveredIndex] : null
+                property var shown: null
+                onItemChanged: if (item) shown = item
+                x: Theme.dockWidth + (item ? 12 : 2)
+                // apps start below the emblem (52) and the divider (1), each 46 high with 4 spacing
+                y: column.y + 65 + Math.max(0, win.hoveredIndex) * 50
+                width: Math.max(tipTitle.implicitWidth, tipSub.implicitWidth) + 30
+                height: 38
+                opacity: item ? 1 : 0
+                visible: opacity > 0
+                cutTopRight: 9
+                cutBottomLeft: 9
+                accent: false
+                Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+                Behavior on y { enabled: tip.opacity > 0.5; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 1
+                    Label { id: tipTitle; text: tip.shown ? tip.shown.tip : ""; font.bold: true }
+                    Label { id: tipSub; text: tip.shown ? tip.shown.sub : ""; color: Theme.textDim; font.pixelSize: Theme.fontTiny + 1 }
                 }
             }
         }
@@ -234,7 +188,7 @@ Scope {
 
     IpcHandler {
         target: "power"
-        function toggle(): void { UiState.powerOpen = !UiState.powerOpen; }
+        function toggle(): void { UiState.toggle("powerOpen"); }
         function close(): void { UiState.powerOpen = false; }
     }
 }

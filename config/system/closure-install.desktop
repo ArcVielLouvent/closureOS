@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install with Closure
+GenericName=Program installer
+Comment=Install or run a downloaded Windows or Linux program
+Exec=/usr/local/bin/closure-install %f
+Icon=closure-os
+Terminal=false
+Categories=System;PackageManager;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-bat;application/x-msdos-program;application/x-alpm-package;application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak;application/vnd.flatpak.ref;application/vnd.debian.binary-package;application/x-rpm;

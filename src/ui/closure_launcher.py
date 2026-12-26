@@ -30,7 +30,10 @@ DESKTOP_ENTRIES: Dict[str, List[str]] = {
     "Open System Monitor": ["python3", "/usr/lib/closure-os/ui/closure_sysmon.py"],
     "Lock Screen": ["swaylock", "-f", "-C", "/etc/closure-os/labwc/swaylock.conf"],
     "Reload labwc Configuration": ["labwc", "--reconfigure"],
-    "Restart Shell (Quickshell)": ["sh", "-c", "pkill -x qs; exec qs -c prts -d"],
+    # the shell guard restarts Quickshell itself; the flag stops it from counting this as a crash
+    "Restart Shell (Quickshell)": [
+        "sh", "-c", 'touch "$XDG_RUNTIME_DIR/closure/shell-restart"; pkill -x qs',
+    ],
 }
 
 SETTINGS_ENTRIES: Dict[str, List[str]] = {
@@ -51,8 +54,22 @@ SETTINGS_ENTRIES: Dict[str, List[str]] = {
 CATEGORIES = ["Applications", "Desktop", "Settings", "Programs"]
 
 
+# First matching word in the label picks the icon shown by the shell launcher.
+ENTRY_ICONS = (
+    ("Workspace", "apps"), ("Terminal", "terminal"), ("System Monitor", "shield"), ("Lock", "lock"),
+    ("Reload", "restart"), ("Restart", "restart"), ("Wi-Fi", "wifi"), ("Task Manager", "apps"),
+    ("Packages", "store"), ("Install", "store"), ("Battery", "brightness"), ("Productivity", "brightness"),
+    ("Gaming", "gamepad"), ("Server", "shield"), ("Desktop Mode", "apps"), ("Proton", "gamepad"),
+    ("Browser", "browser"), ("Control Hub", "settings"),
+)
+
+
+def icon_for(label: str) -> str:
+    return next((icon for word, icon in ENTRY_ICONS if word in label), "apps")
+
+
 def as_entries(mapping: Dict[str, List[str]]) -> List[Dict[str, object]]:
-    return [{"label": label, "cmd": cmd} for label, cmd in mapping.items()]
+    return [{"label": label, "cmd": cmd, "icon": icon_for(label)} for label, cmd in mapping.items()]
 
 
 def dump_json() -> str:

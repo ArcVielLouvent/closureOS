@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=PRTS-Crimson
+Comment=Closure OS dark crimson GTK theme
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=PRTS-Crimson
+IconTheme=Adwaita

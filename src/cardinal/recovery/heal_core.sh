@@ -15,6 +15,14 @@ FAULT_TYPE="${1:-cache}"
 TARGET="${2:-core}"
 BACKUP_ROOT="/var/backups/closure-os-core"
 
+# This script runs as root: a path argument must never climb out of where it points.
+case "${TARGET}" in
+    *..*)
+        echo "[CARDINAL-HEAL] Rejected path with '..': ${TARGET}" >&2
+        exit 46
+        ;;
+esac
+
 detect_desktop_user() {
     local u=""
     u="$(ps -eo user:32,comm --no-headers 2>/dev/null | awk '$2 == "labwc" { print $1; exit }')"
@@ -208,9 +216,15 @@ case "${FAULT_TYPE}" in
         DUSER="$(detect_desktop_user || true)"
         case "${TARGET}" in
             quickshell|qs)
-                pkill -x qs 2>/dev/null || pkill -x quickshell 2>/dev/null || true
-                if [[ -n "${DUSER}" ]]; then
-                    launch_in_desktop_bg "${DUSER}" qs -c prts -d
+                if [[ -n "${DUSER}" ]] && pgrep -u "${DUSER}" -f closure-shell-guard >/dev/null 2>&1; then
+                    # the guard is alive: mark the restart as intentional so it is not counted as a crash
+                    runuser -u "${DUSER}" -- touch "/run/user/$(id -u "${DUSER}")/closure/shell-restart" || true
+                    pkill -u "${DUSER}" -x qs 2>/dev/null || pkill -u "${DUSER}" -x quickshell 2>/dev/null || true
+                else
+                    pkill -x qs 2>/dev/null || pkill -x quickshell 2>/dev/null || true
+                    if [[ -n "${DUSER}" ]]; then
+                        launch_in_desktop_bg "${DUSER}" /usr/local/bin/closure-shell-guard
+                    fi
                 fi
                 notify_desktop "Cardinal SAO // UI Recovered" "Shell Quickshell (Dock/HUD/Companion) restarted."
                 echo "[CARDINAL-HEAL] Quickshell desktop shell recovered."
@@ -252,7 +266,11 @@ case "${FAULT_TYPE}" in
         fi
         echo "[CARDINAL-HEAL] Performing graceful Linux application recovery for: ${BASE_APP}"
         find /tmp -maxdepth 2 -name "*${BASE_APP}*.lock" -delete 2>/dev/null || true
-        pkill -TERM -x "${BASE_APP}" 2>/dev/null || true
+        # only the desktop user's processes: never a root or system service with the same name
+        DUSER="$(detect_desktop_user || true)"
+        if [[ -n "${DUSER}" ]]; then
+            pkill -TERM -u "${DUSER}" -x "${BASE_APP}" 2>/dev/null || true
+        fi
         notify_desktop "Cardinal SAO // App Recovered" "Application ${BASE_APP} recovered safely."
         echo "[CARDINAL-HEAL] Application '${BASE_APP}' recovery routine completed."
         ;;

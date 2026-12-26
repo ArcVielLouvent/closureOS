@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>Wi-Fi</title>
+  <path d="M5 18 a27 27 0 0 1 38 0"/>
+  <path d="M12 26 a17 17 0 0 1 24 0"/>
+  <path d="M18.5 33 a8 8 0 0 1 11 0"/>
+  <circle cx="24" cy="39" r="1.5"/>
+</svg>

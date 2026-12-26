@@ -1,0 +1,10 @@
+# Record what works now, so Cardinal SAO can verify it after the next reboot.
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Closure OS: scheduling a health check for the next boot...
+When = PostTransaction
+Exec = /usr/bin/python3 /usr/lib/closure-os/cardinal/update_check.py --mark

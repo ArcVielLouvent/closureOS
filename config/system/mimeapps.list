@@ -1,0 +1,15 @@
+[Default Applications]
+application/x-ms-dos-executable=closure-install.desktop
+application/x-msdownload=closure-install.desktop
+application/x-dosexec=closure-install.desktop
+application/vnd.microsoft.portable-executable=closure-install.desktop
+application/x-msi=closure-install.desktop
+application/x-bat=closure-install.desktop
+application/x-msdos-program=closure-install.desktop
+application/x-alpm-package=closure-install.desktop
+application/vnd.appimage=closure-install.desktop
+application/x-iso9660-appimage=closure-install.desktop
+application/vnd.flatpak=closure-install.desktop
+application/vnd.flatpak.ref=closure-install.desktop
+application/vnd.debian.binary-package=closure-install.desktop
+application/x-rpm=closure-install.desktop

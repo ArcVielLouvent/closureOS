@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ from .config import CardinalConfig, is_unsaved_data_protected
 
 DRIVER_TARGET_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 
+
+AUDIT_MAX_BYTES = 5 * 1024 * 1024
 
 @dataclass
 class RecoveryResult:
@@ -59,6 +62,9 @@ class RecoveryDispatcher:
     def _audit(self, record: Dict[str, object]) -> None:
         try:
             self.cfg.audit_log.parent.mkdir(parents=True, exist_ok=True)
+            # keep one previous file: a noisy machine must not fill its own disk with the log
+            if self.cfg.audit_log.exists() and self.cfg.audit_log.stat().st_size > AUDIT_MAX_BYTES:
+                self.cfg.audit_log.replace(self.cfg.audit_log.with_name(self.cfg.audit_log.name + ".1"))
             with self.cfg.audit_log.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"ts": time.time(), **record}) + "\n")
         except OSError:
@@ -91,6 +97,20 @@ class RecoveryDispatcher:
                 )
                 self._audit({"event": "recovery_skipped", "target": target, "action": res.action})
                 return res
+
+        if fault_type in ("file", "proton_prefix") and (
+            not target.startswith("/") or os.path.normpath(target) != target
+        ):
+            res = RecoveryResult(
+                fault_type=fault_type,
+                target=target,
+                allowed=False,
+                succeeded=False,
+                action="INVALID_PATH_TARGET",
+                message="Recovery paths must be absolute and must not contain '..' or redundant parts.",
+            )
+            self._audit({"event": "recovery_rejected", "fault_type": fault_type, "target": target, "action": res.action})
+            return res
 
         if fault_type == "driver" and target not in ("verify", "all") and not DRIVER_TARGET_RE.match(target):
             res = RecoveryResult(

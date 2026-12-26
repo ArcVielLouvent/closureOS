@@ -1,0 +1,14 @@
+#!/bin/sh
+# Closure OS — volume and brightness keys. The shell makes the change and shows it on screen;
+# without the shell the same change is applied directly.
+# usage: closure-media volume up|down|mute | brightness up|down
+qs -c prts ipc call osd "$1" "$2" >/dev/null 2>&1 && exit 0
+case "$1 $2" in
+    "volume up") exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
+    "volume down") exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+    "volume mute") exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+    "brightness up") exec brightnessctl -q set 5%+ ;;
+    "brightness down") exec brightnessctl -q set 5%- ;;
+esac
+echo "usage: closure-media volume up|down|mute | brightness up|down" >&2
+exit 2

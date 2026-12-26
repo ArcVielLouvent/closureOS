@@ -24,8 +24,18 @@ ISO_NAME="${ISO_NAME:-closure-os-${CLOSURE_VERSION}-x86_64.iso}"
 
 log() { echo "[Closure-ArchISO $(date -u +%H:%M:%S)] $*"; }
 
+# `build-iso.sh --stage DIR` only assembles the Closure OS file tree into DIR (no root, no archiso).
+# The pacman packages are cut from that tree, so an updated system matches a freshly installed one.
+STAGE_DIR=""
+if [[ "${1:-}" == "--stage" ]]; then
+    STAGE_DIR="$(mkdir -p "${2:?--stage needs a directory}" && cd "$2" && pwd)"
+    WORK_DIR="$(mktemp -d)"
+fi
+# Arch Linux Archive snapshot the image is built from (empty = current mirrors)
+CLOSURE_PIN="${CLOSURE_PIN-$(cat "${REPO_ROOT}/packaging/pinned-date" 2>/dev/null || true)}"
+
 # Auto-delegate to official archlinux:latest container if mkarchiso is unavailable on host (e.g., Ubuntu CI)
-if ! command -v mkarchiso >/dev/null 2>&1; then
+if [[ -z "${STAGE_DIR}" ]] && ! command -v mkarchiso >/dev/null 2>&1; then
     if [[ "${CLOSURE_IN_ARCH_CONTAINER:-0}" != "1" ]] && command -v docker >/dev/null 2>&1; then
         log "mkarchiso not found on host; delegating build to privileged archlinux:latest container..."
         mkdir -p "${OUT_DIR}"
@@ -34,6 +44,7 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
             -e CLOSURE_VERSION="${CLOSURE_VERSION}" \
             -e CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON}" \
             -e CLOSURE_SQUASHFS_COMP="${CLOSURE_SQUASHFS_COMP}" \
+            -e CLOSURE_PIN="${CLOSURE_PIN}" \
             -e ISO_NAME="${ISO_NAME}" \
             -e OUT_DIR="/workspace/dist" \
             -e WORK_DIR="/tmp/closure-archiso-work" \
@@ -45,7 +56,7 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
                 pacman-key --init
                 pacman-key --populate archlinux
                 pacman -Sy --noconfirm --needed archlinux-keyring
-                pacman -Syu --noconfirm --needed archiso grub syslinux python python-pillow librsvg squashfs-tools
+                pacman -Syu --noconfirm --needed archiso grub syslinux python python-pillow librsvg squashfs-tools fakeroot
                 exec /bin/bash /workspace/build/build-iso.sh
             '
     fi
@@ -53,7 +64,7 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ "${EUID}" -ne 0 ]]; then
+if [[ -z "${STAGE_DIR}" && "${EUID}" -ne 0 ]]; then
     echo "Error: build-iso.sh must run as root (use sudo)." >&2
     exit 1
 fi
@@ -67,6 +78,8 @@ bash -n \
     "${REPO_ROOT}/scripts/test-vm.sh" \
     "${REPO_ROOT}/shell/scripts/sysinfo.sh" \
     "${REPO_ROOT}/shell/scripts/closure-ws" \
+    "${REPO_ROOT}/shell/scripts/closure-media" \
+    "${REPO_ROOT}/shell/scripts/closure-shell-guard" \
     "${REPO_ROOT}/themes/labwc-prts-crimson/autostart" \
     "${REPO_ROOT}/src/system/firstboot_init.sh" \
     "${REPO_ROOT}/src/cardinal/recovery/heal_core.sh" \
@@ -85,7 +98,7 @@ for required in \
     assets/sprites/act3_prts.png \
     assets/icons/closure-emblem.svg \
     assets/plymouth/emblem.png \
-    assets/plymouth/reveal-spoke-0.png \
+    assets/plymouth/blade-b-0.png \
     archiso/profiledef.sh \
     archiso/packages.x86_64 \
     themes/grub-prts-crimson/theme.txt \
@@ -103,6 +116,12 @@ AIROOTFS="${PROFILE_DIR}/airootfs"
 rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}" "${OUT_DIR}"
 
+if [[ -n "${STAGE_DIR}" ]]; then
+    AIROOTFS="${STAGE_DIR}"
+    mkdir -p "${PROFILE_DIR}" "${AIROOTFS}"/etc/systemd/{system,user} \
+        "${AIROOTFS}"/etc/systemd/system/{multi-user.target.wants,sysinit.target.wants,timers.target.wants} \
+        "${AIROOTFS}"/etc/systemd/user/{default.target.wants,sockets.target.wants}
+else
 # Copy official archiso releng skeleton as clean base and strip conflicting releng defaults
 cp -r /usr/share/archiso/configs/releng "${PROFILE_DIR}"
 rm -rf \
@@ -144,6 +163,8 @@ done
 cp "${REPO_ROOT}/build/pacman.conf" "${PROFILE_DIR}/pacman.conf"
 sed -i '/^CheckSpace/d' "${PROFILE_DIR}/pacman.conf"
 grep -vE '^\s*(#|$)' "${REPO_ROOT}/archiso/packages.x86_64" > "${PROFILE_DIR}/packages.x86_64"
+
+fi
 
 log "Populating ArchISO airootfs with Closure OS branding, Cardinal SAO, Integrated Proton, Zero-Terminal GUIs, Polkit, MCP Agent & Server Mode..."
 
@@ -199,12 +220,29 @@ LABWC_SRC="${REPO_ROOT}/themes/labwc-prts-crimson"
 mkdir -p "${AIROOTFS}/etc/xdg/labwc" "${AIROOTFS}/usr/share/themes/prts-crimson/labwc" "${AIROOTFS}/etc/closure-os/labwc"
 cp "${LABWC_SRC}/rc.xml" "${LABWC_SRC}/menu.xml" "${LABWC_SRC}/environment" "${LABWC_SRC}/autostart" "${AIROOTFS}/etc/xdg/labwc/"
 cp "${LABWC_SRC}/themerc" "${AIROOTFS}/usr/share/themes/prts-crimson/labwc/themerc"
+# older labwc releases only read the openbox-3 location
+mkdir -p "${AIROOTFS}/usr/share/themes/prts-crimson/openbox-3"
+cp "${LABWC_SRC}/themerc" "${AIROOTFS}/usr/share/themes/prts-crimson/openbox-3/themerc"
 cp "${LABWC_SRC}/swaylock.conf" "${AIROOTFS}/etc/closure-os/labwc/swaylock.conf"
+# GTK theme for every application window (Control Hub, installers, file manager)
+GTK_SRC="${REPO_ROOT}/themes/gtk-prts-crimson"
+mkdir -p "${AIROOTFS}/usr/share/themes/PRTS-Crimson/gtk-3.0" "${AIROOTFS}/usr/share/glib-2.0/schemas" \
+         "${AIROOTFS}/etc/gtk-3.0" "${AIROOTFS}/etc/gtk-4.0"
+cp "${GTK_SRC}/index.theme" "${AIROOTFS}/usr/share/themes/PRTS-Crimson/"
+cp "${GTK_SRC}/gtk-3.0/gtk.css" "${AIROOTFS}/usr/share/themes/PRTS-Crimson/gtk-3.0/"
+cp "${GTK_SRC}/90_closure.gschema.override" "${AIROOTFS}/usr/share/glib-2.0/schemas/"
+cp "${GTK_SRC}/settings.ini" "${AIROOTFS}/etc/gtk-3.0/settings.ini"
+printf '[Settings]\ngtk-application-prefer-dark-theme=1\n' > "${AIROOTFS}/etc/gtk-4.0/settings.ini"
+
 mkdir -p "${AIROOTFS}/etc/xdg/quickshell/prts"
 cp -a "${REPO_ROOT}/shell/." "${AIROOTFS}/etc/xdg/quickshell/prts/"
-rm -f "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/closure-ws"
+rm -f "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/closure-ws" \
+      "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/closure-shell-guard" \
+      "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/closure-media"
 mkdir -p "${AIROOTFS}/usr/local/bin"
 cp "${REPO_ROOT}/shell/scripts/closure-ws" "${AIROOTFS}/usr/local/bin/closure-ws"
+cp "${REPO_ROOT}/shell/scripts/closure-media" "${AIROOTFS}/usr/local/bin/closure-media"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-media"
 chmod 755 "${AIROOTFS}/usr/local/bin/closure-ws" "${AIROOTFS}/etc/xdg/quickshell/prts/scripts/sysinfo.sh" "${AIROOTFS}/etc/xdg/labwc/autostart"
 
 mkdir -p "${AIROOTFS}/etc/mkinitcpio.conf.d" "${AIROOTFS}/etc/mkinitcpio.d"
@@ -217,6 +255,18 @@ cp -a "${REPO_ROOT}/src/server/"*.py "${AIROOTFS}/usr/lib/closure-os/server/"
 cp -a "${REPO_ROOT}/src/auth/"*.py "${AIROOTFS}/usr/lib/closure-os/auth/"
 cp -a "${REPO_ROOT}/src/ui/"*.py "${AIROOTFS}/usr/lib/closure-os/ui/"
 cp -a "${REPO_ROOT}/src/compat/"*.py "${AIROOTFS}/usr/lib/closure-os/compat/"
+mkdir -p "${AIROOTFS}/usr/lib/closure-os/system" "${AIROOTFS}/usr/local/bin"
+cp -a "${REPO_ROOT}/src/system/closure_rollback.py" "${REPO_ROOT}/src/system/closure_update.py" "${AIROOTFS}/usr/lib/closure-os/system/"
+cat > "${AIROOTFS}/usr/local/bin/closure-update" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/system/closure_update.py "$@"
+EOF
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-update"
+cat > "${AIROOTFS}/usr/local/bin/closure-rollback" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/system/closure_rollback.py "$@"
+EOF
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-rollback"
 chmod +x "${AIROOTFS}/usr/lib/closure-os/"*/*.py
 
 # 5. Libexec Helpers, Polkit Policies, Desktop Entries, & Integrated OS-Level Proton Subsystem
@@ -245,6 +295,10 @@ cp "${REPO_ROOT}/config/system/binfmt-closure-proton.conf" "${AIROOTFS}/etc/binf
 cp "${REPO_ROOT}/config/system/closure-proton-handler.desktop" "${AIROOTFS}/usr/share/applications/closure-proton-handler.desktop"
 cp "${REPO_ROOT}/config/system/closure-control-hub.desktop" "${AIROOTFS}/usr/share/applications/closure-control-hub.desktop"
 cp "${REPO_ROOT}/config/system/closure-installer.desktop" "${AIROOTFS}/usr/share/applications/closure-installer.desktop"
+cp "${REPO_ROOT}/config/system/closure-install.desktop" "${AIROOTFS}/usr/share/applications/closure-install.desktop"
+mkdir -p "${AIROOTFS}/etc/xdg" "${AIROOTFS}/usr/share/mime/packages"
+cp "${REPO_ROOT}/config/system/mimeapps.list" "${AIROOTFS}/etc/xdg/mimeapps.list"
+cp "${REPO_ROOT}/config/system/closure-mime.xml" "${AIROOTFS}/usr/share/mime/packages/closure-os.xml"
 
 # Ensure Arch wheel group is recognized as Polkit admin
 cat > "${AIROOTFS}/etc/polkit-1/rules.d/49-closure-wheel-admin.rules" <<'EOF'
@@ -305,6 +359,27 @@ exec /usr/bin/python3 /usr/lib/closure-os/compat/proton_updater.py "$@"
 EOF
 chmod 755 "${AIROOTFS}/usr/local/bin/closure-proton-update"
 
+cat > "${AIROOTFS}/usr/local/bin/closure-install" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_install_any.py "$@"
+EOF
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-install"
+
+cat > "${AIROOTFS}/usr/local/bin/closure-control-hub" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_app_hub.py "$@"
+EOF
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-control-hub"
+
+cat > "${AIROOTFS}/usr/local/bin/closure-gpu" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_gpu.py "$@"
+EOF
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-gpu"
+
+cp "${REPO_ROOT}/shell/scripts/closure-shell-guard" "${AIROOTFS}/usr/local/bin/closure-shell-guard"
+chmod 755 "${AIROOTFS}/usr/local/bin/closure-shell-guard"
+
 cat > "${AIROOTFS}/usr/local/bin/closure-mode" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/server/closure_mode.py "$@"
@@ -320,6 +395,7 @@ chmod 755 "${AIROOTFS}/usr/local/bin/closure-mcp"
 
 cp "${REPO_ROOT}/tests/e2e/guest_e2e_suite.py" "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
 chmod 755 "${AIROOTFS}/opt/closure-os/tests/guest_e2e_suite.py"
+cp "${REPO_ROOT}/tests/stability/guest_checks.py" "${AIROOTFS}/opt/closure-os/tests/guest_checks.py"
 
 # 6. Systemd Services, Firstboot Initializer, Timers, Fast Shutdown & cgroups v2 Slices
 mkdir -p "${AIROOTFS}/etc/systemd/system" \
@@ -447,6 +523,28 @@ cp -a "${AIROOTFS}/usr/share/polkit-1/actions/org.closureos.policy" "${AIROOTFS}
         usr/share/polkit-1/actions/org.closureos.policy \
         | sed 's|  |  /|' > "${AIROOTFS}/etc/closure-os/core-integrity.sha256"
 )
+
+if [[ -n "${STAGE_DIR}" ]]; then
+    log "Stage complete: ${STAGE_DIR}"
+    rm -rf "${WORK_DIR}"
+    exit 0
+fi
+
+# Pin the image contents to the tested Arch snapshot
+if [[ -n "${CLOSURE_PIN}" ]]; then
+    log "Pinning packages to the Arch Linux Archive snapshot ${CLOSURE_PIN}"
+    echo "Server = https://archive.archlinux.org/repos/${CLOSURE_PIN}/\$repo/os/\$arch" > "${WORK_DIR}/mirrorlist"
+    sed -i "s|^Include = /etc/pacman.d/mirrorlist|Include = ${WORK_DIR}/mirrorlist|" "${PROFILE_DIR}/pacman.conf"
+fi
+
+# Ship the Closure packages inside the image; the installer registers them so `pacman -Syu` can update them
+if command -v makepkg >/dev/null 2>&1; then
+    log "Building Closure OS pacman packages..."
+    REPO_OUT="${OUT_DIR}/repo" bash "${REPO_ROOT}/packaging/build-repo.sh"
+    mkdir -p "${AIROOTFS}/usr/share/closure-os/repo"
+    cp "${OUT_DIR}"/repo/*.pkg.tar.zst "${OUT_DIR}"/repo/closure-os.db "${OUT_DIR}"/repo/closure-os.files \
+        "${AIROOTFS}/usr/share/closure-os/repo/"
+fi
 
 # 10. Bootloader and profile: GRUB (UEFI, PRTS-Crimson theme) + Syslinux (BIOS) + profiledef from archiso/
 # cow_spacesize=50% memperluas overlayfs Live (prefix Proton, stress test & update langsung)

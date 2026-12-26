@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>Log out</title>
+  <path d="M20 8 H10 a2 2 0 0 0-2 2 v28 a2 2 0 0 0 2 2 h10"/>
+  <line x1="18" y1="24" x2="40" y2="24"/>
+  <polyline points="32,16 40,24 32,32"/>
+</svg>

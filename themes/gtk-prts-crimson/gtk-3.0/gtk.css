@@ -1,0 +1,152 @@
+/* Closure OS — PRTS-Crimson GTK3 theme.
+   Adwaita-dark provides the widget geometry; everything visible is re-skinned below so that no
+   control can ever end up with white text on a light background. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color cl_bg #0b0b0e;
+@define-color cl_surface #131318;
+@define-color cl_raised #1b1b22;
+@define-color cl_line #2c2c36;
+@define-color cl_text #f2f2f4;
+@define-color cl_dim #a2a2ad;
+@define-color cl_red #e60026;
+@define-color cl_red_hi #ff1a3c;
+@define-color cl_red_low #3a0b13;
+
+@define-color theme_bg_color #0b0b0e;
+@define-color theme_fg_color #f2f2f4;
+@define-color theme_base_color #101015;
+@define-color theme_text_color #f2f2f4;
+@define-color theme_selected_bg_color #e60026;
+@define-color theme_selected_fg_color #ffffff;
+@define-color accent_color #ff1a3c;
+
+* { -gtk-icon-shadow: none; outline-color: alpha(@cl_red_hi, 0.6); }
+selection { background-color: @cl_red; color: #ffffff; }
+window, window.background, dialog, messagedialog, .background { background-color: @cl_bg; color: @cl_text; }
+decoration { box-shadow: 0 10px 32px alpha(black, 0.6); }
+label.dim-label, .dim-label { color: @cl_dim; }
+
+headerbar, .titlebar {
+    background-image: none; background-color: @cl_surface; color: @cl_text;
+    border-bottom: 1px solid @cl_red_low; box-shadow: none;
+}
+
+/* Buttons: background-image must be cleared, otherwise Adwaita's gradient hides our colours */
+button {
+    background-image: none; background-color: @cl_raised; color: @cl_text;
+    border: 1px solid @cl_line; border-radius: 6px; padding: 6px 14px; min-height: 22px;
+    text-shadow: none; box-shadow: none;
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, color 180ms ease;
+}
+button:hover { background-color: @cl_red_low; border-color: @cl_red; box-shadow: 0 0 0 1px alpha(@cl_red, 0.35); }
+button:active, button:checked { background-image: none; background-color: @cl_red; border-color: @cl_red_hi; color: #ffffff; }
+button:disabled { background-color: @cl_surface; border-color: @cl_line; color: alpha(@cl_dim, 0.55); }
+button.suggested-action, button.suggested-action:focus, button.suggested-action:backdrop {
+    background-image: none; background-color: @cl_red; border-color: @cl_red_hi; color: #ffffff; font-weight: bold;
+}
+button.suggested-action:hover { background-image: none; background-color: @cl_red_hi; }
+button.destructive-action, button.destructive-action:focus, button.destructive-action:backdrop {
+    background-image: none; background-color: transparent; border-color: @cl_red; color: @cl_red_hi;
+}
+button.destructive-action:hover { background-image: none; background-color: @cl_red; color: #ffffff; }
+button.destructive-action label { text-shadow: none; }
+textview, textview.view, textview text, textview.view text { background-color: #07070a; color: @cl_dim; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+button.flat { background-color: transparent; border-color: transparent; }
+button.flat:hover { background-color: @cl_red_low; border-color: transparent; }
+
+entry {
+    background-image: none; background-color: #07070a; color: @cl_text; caret-color: @cl_red_hi;
+    border: 1px solid @cl_line; border-radius: 6px; padding: 6px 10px; box-shadow: none;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+entry:focus { border-color: @cl_red; box-shadow: 0 0 0 2px alpha(@cl_red, 0.25); }
+
+/* Drop-downs */
+combobox button.combo { padding: 5px 10px; }
+combobox arrow { color: @cl_red_hi; min-width: 16px; min-height: 16px; }
+menu, .menu, .context-menu {
+    background-color: @cl_surface; color: @cl_text; border: 1px solid @cl_red_low;
+    border-radius: 8px; padding: 5px;
+}
+menu menuitem { border-radius: 5px; padding: 6px 12px; transition: background-color 140ms ease; }
+menu menuitem:hover { background-color: @cl_red; color: #ffffff; }
+menu separator { background-color: @cl_line; margin: 4px 6px; min-height: 1px; }
+popover, popover.background { background-color: @cl_surface; border: 1px solid @cl_red_low; border-radius: 8px; }
+
+/* Lists and tables */
+treeview.view { background-color: #0f0f14; color: @cl_text; }
+treeview.view:hover { background-color: alpha(@cl_red, 0.12); }
+treeview.view:selected { background-color: @cl_red; color: #ffffff; }
+treeview.view header button {
+    background-color: @cl_surface; color: @cl_dim; font-weight: bold; font-size: 11px;
+    border: none; border-bottom: 1px solid @cl_red_low; border-radius: 0; padding: 5px 10px;
+}
+list, row { background-color: transparent; }
+row { border-radius: 6px; transition: background-color 160ms ease; }
+row:hover { background-color: alpha(@cl_red, 0.14); }
+row:selected { background-color: @cl_red; color: #ffffff; }
+textview, textview text { background-color: #07070a; color: #dcdce2; font-family: "JetBrains Mono", monospace; }
+
+notebook > header { background-color: @cl_surface; border-color: @cl_line; }
+notebook > header tab { color: @cl_dim; padding: 6px 12px; transition: color 180ms ease, box-shadow 180ms ease; }
+notebook > header tab:checked { color: #ffffff; box-shadow: inset 0 -3px @cl_red; }
+notebook > stack { background-color: @cl_bg; }
+
+stacksidebar, stacksidebar list { background-color: @cl_surface; }
+stacksidebar row { padding: 0; margin: 2px 8px; }
+stacksidebar row > label { padding: 10px 12px; color: @cl_dim; }
+stacksidebar row:hover > label { color: @cl_text; }
+stacksidebar row:selected { background-color: @cl_red_low; box-shadow: inset 3px 0 @cl_red_hi; }
+stacksidebar row:selected > label { color: #ffffff; font-weight: bold; }
+separator { background-color: @cl_line; min-width: 1px; min-height: 1px; }
+
+/* Sliders, switches, checks, progress */
+scale trough { background-image: none; background-color: @cl_raised; border: 1px solid @cl_line; border-radius: 6px; min-height: 5px; }
+scale highlight { background-image: none; background-color: @cl_red; border-radius: 6px; }
+scale slider {
+    background-image: none; background-color: #ffffff; border: 2px solid @cl_red; border-radius: 50%;
+    min-width: 14px; min-height: 14px; box-shadow: none; transition: box-shadow 160ms ease;
+}
+scale slider:hover { box-shadow: 0 0 0 5px alpha(@cl_red, 0.28); }
+scale value { color: @cl_dim; }
+switch { background-image: none; background-color: @cl_raised; border: 1px solid @cl_line; border-radius: 14px; }
+switch:checked { background-color: @cl_red; border-color: @cl_red_hi; }
+switch slider { background-image: none; background-color: #ffffff; border-radius: 50%; border: none; box-shadow: none; }
+check, radio {
+    background-image: none; background-color: #07070a; border: 1px solid @cl_line; box-shadow: none;
+    min-width: 15px; min-height: 15px; transition: background-color 160ms ease;
+}
+check { border-radius: 4px; }
+check:checked, radio:checked { background-color: @cl_red; border-color: @cl_red_hi; color: #ffffff; }
+progressbar trough { background-color: @cl_raised; border: none; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-image: none; background-color: @cl_red; border: none; border-radius: 4px; min-height: 8px; }
+spinner { color: @cl_red_hi; }
+
+scrollbar { background-color: transparent; border: none; }
+scrollbar slider { background-color: alpha(@cl_dim, 0.35); border-radius: 6px; min-width: 6px; min-height: 6px; transition: background-color 160ms ease; }
+scrollbar slider:hover { background-color: @cl_red; }
+tooltip, tooltip.background { background-color: #09090c; color: @cl_text; border: 1px solid @cl_red; border-radius: 6px; }
+tooltip * { color: @cl_text; }
+
+/* Closure OS application classes */
+.cl-header { background-color: @cl_surface; border-bottom: 2px solid @cl_red; padding: 10px 16px; }
+.cl-title { font-size: 16px; font-weight: bold; letter-spacing: 1px; }
+.cl-sub { font-size: 11px; color: @cl_dim; }
+.cl-section { font-size: 12px; font-weight: bold; color: @cl_red_hi; letter-spacing: 1px; }
+.cl-card { background-color: @cl_surface; border: 1px solid @cl_line; border-radius: 10px; padding: 12px; }
+.cl-card:hover { border-color: alpha(@cl_red, 0.7); }
+.cl-big { font-size: 22px; font-weight: bold; }
+.cl-ok { color: #4ade80; }
+.cl-warn { color: #fbbf24; }
+.cl-bad { color: @cl_red_hi; }
+.cl-toast {
+    background-color: @cl_raised; border: 1px solid @cl_line; border-left: 3px solid @cl_red;
+    border-radius: 8px; padding: 8px 14px; font-size: 12px;
+}
+@keyframes cl-flash { from { background-color: @cl_red; } to { background-color: #1b1b22; } }
+.cl-toast.flash { animation: cl-flash 700ms ease-out; }
+
+check:checked, radio:checked, check:indeterminate, radio:indeterminate {
+    background-image: none; background-color: @cl_red; border-color: @cl_red_hi; color: #ffffff; box-shadow: none;
+}

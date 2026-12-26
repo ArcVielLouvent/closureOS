@@ -24,8 +24,10 @@ import socket
 import subprocess
 import sys
 import threading
+import time
+import urllib.parse
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 CARDINAL_SOCK = Path(os.environ.get("CARDINAL_SOCKET", "/run/cardinal/cardinal.sock"))
 LOGO_PATH = Path("/usr/share/closure-os/icons/closure-logo-taskbar-64.png")
@@ -39,27 +41,30 @@ UNSAVED_DATA_EDITORS = frozenset(
 )
 
 TABS: List[Tuple[str, str]] = [
-    ("monitor", "Monitor & Mode"),
-    ("connectivity", "Wi-Fi, BT & Audio"),
-    ("tasks", "Task & Service"),
-    ("proton", "Proton OS"),
-    ("packages", "Applications & Packages"),
-    ("server", "Storage & Server"),
+    ("monitor", "Monitor and modes"),
+    ("connectivity", "Network and audio"),
+    ("tasks", "Tasks and services"),
+    ("proton", "Windows apps"),
+    ("packages", "App store"),
+    ("server", "Storage and server"),
     ("cardinal", "Cardinal SAO"),
 ]
 
-# Official Arch Linux [extra] / [core] curated packages
+# Curated applications from the official Arch repositories
 CURATED_APP_CATALOG: List[Tuple[str, str, str]] = [
-    ("Git (Version Control)", "git", "Kontrol versi kode sumber"),
-    ("Docker Engine", "docker", "Container runtime for dev & server"),
-    ("LibreOffice Fresh", "libreoffice-fresh", "Pengolah dokumen, spreadsheet, presentasi"),
-    ("VLC Media Player", "vlc", "Pemutar video & audio multi-format"),
-    ("GIMP Image Editor", "gimp", "Editor gambar raster"),
-    ("htop System Monitor", "htop", "Interactive process monitor"),
-    ("Python Pip", "python-pip", "Python package manager"),
-    ("Node.js & npm", "npm", "Runtime JavaScript modern + npm"),
-    ("Tmux Multiplexer", "tmux", "Terminal session multiplexer"),
-    ("Rsync Backup Tool", "rsync", "Fast file sync & backup"),
+    ("LibreOffice", "libreoffice-fresh", "Documents, spreadsheets and presentations"),
+    ("VLC", "vlc", "Plays almost every video and audio format"),
+    ("GIMP", "gimp", "Photo and raster image editor"),
+    ("OBS Studio", "obs-studio", "Screen recording and streaming"),
+    ("Steam", "steam", "Game store (needs the multilib repository)"),
+    ("Telegram", "telegram-desktop", "Messaging"),
+    ("Discord", "discord", "Voice and text chat"),
+    ("Inkscape", "inkscape", "Vector graphics"),
+    ("Docker", "docker", "Containers for development and servers"),
+    ("Git", "git", "Version control"),
+    ("Node.js and npm", "npm", "JavaScript runtime and package manager"),
+    ("Python pip", "python-pip", "Python package manager"),
+    ("htop", "htop", "Interactive process monitor"),
 ]
 
 MANAGED_SERVICES: Tuple[str, ...] = (
@@ -112,8 +117,8 @@ def query_cardinal(payload: Dict[str, Any]) -> Dict[str, Any]:
             s.settimeout(4.0)
             s.connect(str(CARDINAL_SOCK))
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-            data = s.recv(65536).decode("utf-8", errors="ignore")
-            return json.loads(data)
+            with s.makefile("r", encoding="utf-8", errors="ignore") as reply:
+                return json.loads(reply.readline())
     except Exception as exc:
         return {"status": "OFFLINE", "error": str(exc)}
 
@@ -196,6 +201,143 @@ def list_block_devices() -> List[Dict[str, str]]:
     return devices
 
 
+class WifiNetwork(NamedTuple):
+    ssid: str
+    signal: int
+    security: str
+    active: bool
+
+
+class PackageHit(NamedTuple):
+    repo: str
+    name: str
+    version: str
+    description: str
+    installed: bool
+
+
+def parse_nmcli_wifi(output: str) -> List[WifiNetwork]:
+    """Parse `nmcli -t -f SSID,SIGNAL,SECURITY,ACTIVE`: ':' inside a value is escaped as '\\:'."""
+    best: Dict[str, WifiNetwork] = {}
+    for line in output.splitlines():
+        parts = [re.sub(r"\\(.)", r"\1", p) for p in re.split(r"(?<!\\):", line)]
+        if len(parts) < 4 or not parts[0]:
+            continue
+        net = WifiNetwork(parts[0], int(parts[1] or 0), parts[2] or "Open", parts[3] == "yes")
+        seen = best.get(net.ssid)  # one entry per name: the connected or strongest access point
+        if seen is None or (net.active, net.signal) > (seen.active, seen.signal):
+            best[net.ssid] = net
+    return sorted(best.values(), key=lambda n: (not n.active, -n.signal))
+
+
+def wifi_connect_argv(ssid: str, password: str) -> List[str]:
+    argv = ["nmcli", "--wait", "20", "dev", "wifi", "connect", ssid]
+    return argv + ["password", password] if password else argv
+
+
+def parse_pacman_search(output: str) -> List[PackageHit]:
+    hits: List[PackageHit] = []
+    for line in output.splitlines():
+        if line.startswith((" ", "\t")):
+            if hits:
+                hits[-1] = hits[-1]._replace(description=line.strip())
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and "/" in parts[0]:
+            repo, name = parts[0].split("/", 1)
+            hits.append(PackageHit(repo, name, parts[1], "", "[installed" in line))
+    return hits
+
+
+def read_brightness() -> int:
+    try:
+        out = subprocess.check_output(["brightnessctl", "-m"], text=True, timeout=2)
+        return int(out.split(",")[3].rstrip("%\n"))
+    except Exception:
+        return 75
+
+
+def read_volume(target: str) -> int:
+    try:
+        out = subprocess.check_output(["wpctl", "get-volume", target], text=True, timeout=2)
+        return round(float(out.split()[1]) * 100)
+    except Exception:
+        return 70
+
+
+def read_system_load(previous: Optional[Tuple[int, int]]) -> Tuple[Dict[str, Tuple[float, str]], Optional[Tuple[int, int]]]:
+    """CPU (since the previous call), RAM, swap and root filesystem as (fraction, text)."""
+    data: Dict[str, Tuple[float, str]] = {}
+    current = previous
+    try:
+        fields = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+        current = (sum(fields), fields[3] + fields[4])
+        total = current[0] - (previous[0] if previous else 0)
+        idle = current[1] - (previous[1] if previous else 0)
+        busy = 1.0 - idle / total if total > 0 else 0.0
+        data["cpu"] = (busy, f"{busy * 100:.0f}%")
+        mem = {k: int(v.split()[0]) for k, v in (ln.split(":", 1) for ln in Path("/proc/meminfo").read_text().splitlines())}
+        for key, total_key, free_key in (("ram", "MemTotal", "MemAvailable"), ("swap", "SwapTotal", "SwapFree")):
+            size = mem.get(total_key, 0)
+            used = size - mem.get(free_key, 0)
+            data[key] = (used / size if size else 0.0, f"{used / 1048576:.1f} / {size / 1048576:.1f} GiB")
+        disk = shutil.disk_usage("/")
+        data["disk"] = (disk.used / disk.total, f"{disk.used / 2**30:.1f} / {disk.total / 2**30:.1f} GiB")
+    except (OSError, ValueError, IndexError):
+        pass
+    return data, current
+
+
+def read_proton_summary() -> str:
+    probe = (["closure-proton", "--probe"] if shutil.which("closure-proton")
+             else [sys.executable, str(Path(__file__).resolve().parent / "closure_proton_runner.py"), "--probe"])
+    try:
+        info = json.loads(subprocess.check_output(probe, text=True, timeout=8))
+    except Exception as exc:
+        return f"Proton status unavailable: {exc}"
+    return (f"Engine: {info.get('runtime_engine')} ({info.get('runtime_source')}), version {info.get('version')}\n"
+            f"Double-click .exe: {'on' if info.get('binfmt_native_exe_enabled') else 'off'}.  "
+            f"Synchronisation: {info.get('sync_mode')}")
+
+
+def describe_reply(resp: Dict[str, Any]) -> str:
+    """One readable line for any Cardinal answer."""
+    if resp.get("status") == "OFFLINE" and resp.get("error"):
+        return "Cardinal is not running (start cardinal-sao.service on the Task page)"
+    if "healthy" in resp:
+        problems = len(resp.get("corrupted", [])) + len(resp.get("missing", []))
+        return f"{resp.get('checked', 0)} files checked, " + ("all intact" if resp["healthy"] else f"{problems} problems")
+    if "succeeded" in resp:
+        if resp["succeeded"]:
+            return "done"
+        return f"failed: {str(resp.get('message') or resp.get('action'))[:120]}"
+    if "applied" in resp:
+        return "done" if resp["applied"] else str(resp.get("reason", "not applied"))
+    if "gaming_mode" in resp:
+        return f"game freeze {'on' if resp['gaming_mode'] else 'off'}"
+    return str(resp.get("error", "sent"))
+
+
+def describe_event(event: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    """(kind, time, target, what happened) for one entry of the daemon's event log."""
+    stamp = event.get("ts", "")
+    if isinstance(stamp, (int, float)):
+        stamp = time.strftime("%H:%M:%S", time.localtime(stamp))
+    if "integrity_heal" in event:
+        kind, target, action = "Core file", event["integrity_heal"], "restored"
+    elif event.get("kind") == "GAVE_UP":
+        kind, target, action = "Repair", event.get("target", ""), "gave up after 3 tries, needs attention"
+    elif "gaming_mode" in event:
+        kind, target, action = "Game freeze", "", "on" if event["gaming_mode"] else "off"
+    else:
+        kind = str(event.get("classification") or event.get("kind") or ("Repair" if "action" in event else "Memory"))
+        target = event.get("target", "")
+        action = event.get("action") or event.get("containment") or event.get("detail", "")
+    if event.get("succeeded") is False:
+        action = f"{action} (failed)"
+    return kind.replace("_", " ").title(), str(stamp), str(target)[-60:], str(action)[:90]
+
+
 def run_async_argv(
     argv: List[str],
     on_line: Callable[[str], None],
@@ -224,396 +366,424 @@ def run_async_argv(
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def launch_gui(initial_tab: str = "monitor") -> int:
+def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
     import gi
 
     gi.require_version("Gtk", "3.0")
-    gi.require_version("Gdk", "3.0")
-    gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # type: ignore
+    from gi.repository import GLib, Gtk  # type: ignore
 
-    css = b"""
-    window { background-color: #0b0b0b; color: #ffffff; font-family: "JetBrains Mono", monospace; }
-    notebook tab { background-color: #141418; color: #a0a0a0; padding: 6px 10px; font-size: 11px; }
-    notebook tab:checked { background-color: #e60026; color: #ffffff; }
-    .hdr { font-size: 15px; font-weight: bold; color: #ffffff; }
-    .sub { font-size: 11px; color: #a0a0a0; }
-    .sec { font-size: 12px; font-weight: bold; color: #ff1a3c; }
-    button { background-color: #141418; color: #ffffff; border: 1px solid #e60026; padding: 6px 10px; font-size: 11px; }
-    button:hover { background-color: #e60026; }
-    entry { background-color: #000000; color: #ffffff; border: 1px solid #e60026; padding: 5px; }
-    textview, textview text { background-color: #060608; color: #e4e4e7; font-size: 11px; }
-    treeview { background-color: #0e0e12; color: #ffffff; }
-    treeview:selected { background-color: #e60026; color: #ffffff; }
-    """
-    prov = Gtk.CssProvider()
-    prov.load_from_data(css)
-    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    for p in (str(Path(__file__).resolve().parent.parent / "ui"), "/usr/lib/closure-os/ui"):
+        if p not in sys.path:
+            sys.path.append(p)
+    from closure_gtk import apply_theme, emblem_image  # type: ignore
 
-    win = Gtk.Window(title="Closure OS — One-Stop Control Hub (Arch Minimal)")
+    apply_theme()
+
+    win = Gtk.Window(title="Closure OS — Control Hub")
     win.set_wmclass("ClosureControlHub", "ClosureControlHub")
-    win.set_default_size(940, 620)
+    GLib.set_prgname("closure-control-hub")  # app id the dock matches for its running marker
+    win.set_default_size(1040, 640)
     win.connect("destroy", Gtk.main_quit)
 
-    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
-    win.add(root)
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    win.add(outer)
 
-    hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    if LOGO_PATH.exists():
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(LOGO_PATH), 34, 34, True)
-        hdr.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-    t_lbl = Gtk.Label(label="CLOSURE OS // ONE-STOP CONTROL HUB (ARCH MINIMAL)")
-    t_lbl.get_style_context().add_class("hdr")
-    hdr.pack_start(t_lbl, True, True, 0)
-    btn_admin_term = Gtk.Button(label=">_ Admin Terminal (Root/Wheel)")
-    btn_admin_term.set_tooltip_text("Unrestricted full terminal access (highest OS authority)")
-    btn_admin_term.connect("clicked", lambda *_: subprocess.Popen(["alacritty"]))
-    hdr.pack_end(btn_admin_term, False, False, 0)
-    root.pack_start(hdr, False, False, 0)
+    # ------------------------------------------------------------------ widgets
+    def label(text: str = "", cls: str = "", wrap: bool = False) -> Gtk.Label:
+        lb = Gtk.Label(label=text, xalign=0)
+        if cls:
+            lb.get_style_context().add_class(cls)
+        if wrap:
+            lb.set_line_wrap(True)
+            lb.set_max_width_chars(70)
+        return lb
 
-    status_banner = Gtk.Label(label="Siap.")
-    status_banner.get_style_context().add_class("sub")
-    status_banner.set_xalign(0)
+    def button(text: str, on_click: Callable[[], None], cls: str = "", tip: str = "") -> Gtk.Button:
+        b = Gtk.Button(label=text)
+        if cls:
+            b.get_style_context().add_class(cls)
+        if tip:
+            b.set_tooltip_text(tip)
+        b.connect("clicked", lambda *_: on_click())
+        return b
 
-    tabs = Gtk.Notebook()
-    tabs.set_scrollable(True)
-    root.pack_start(tabs, True, True, 0)
-    root.pack_start(status_banner, False, False, 2)
+    def hbox(*children: Gtk.Widget, expand: bool = False, spacing: int = 8) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
+        for child in children:
+            box.pack_start(child, expand, expand, 0)
+        return box
+
+    def card(title: str, *children: Gtk.Widget) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("cl-card")
+        box.pack_start(label(title.upper(), "cl-section"), False, False, 0)
+        for child in children:
+            box.pack_start(child, False, False, 0)
+        return box
+
+    def page() -> Gtk.Box:
+        return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+
+    def table(columns: Tuple[str, ...], height: int, expand: int = 0) -> Tuple[Gtk.ListStore, Gtk.TreeView, Gtk.ScrolledWindow]:
+        store = Gtk.ListStore(*([str] * len(columns)))
+        view = Gtk.TreeView(model=store)
+        for i, title in enumerate(columns):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(ypad=5, xpad=8), text=i)
+            col.set_resizable(True)
+            col.set_expand(i == expand)
+            view.append_column(col)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_min_content_height(height)
+        scroll.add(view)
+        return store, view, scroll
+
+    def console(height: int = 110) -> Tuple[Gtk.TextBuffer, Gtk.ScrolledWindow]:
+        view = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=8, top_margin=6)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_min_content_height(height)
+        scroll.add(view)
+        # the log stays out of the way until something has been written to it
+        view.show()
+        scroll.set_no_show_all(True)
+        view.get_buffer().connect("changed", lambda buf: scroll.show() if buf.get_char_count() else scroll.hide())
+        return view.get_buffer(), scroll
+
+    def spawn(argv: List[str]) -> None:
+        try:
+            subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            set_status(f"Could not start {argv[0]}: {exc.strerror}")
+
+    # ------------------------------------------------------------------ header, sidebar, status toast
+    header = Gtk.Box(spacing=12)
+    header.get_style_context().add_class("cl-header")
+    header.pack_start(emblem_image(36), False, False, 0)
+    titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    titles.pack_start(label("CLOSURE OS // CONTROL HUB", "cl-title"), False, False, 0)
+    titles.pack_start(label("Settings, apps, Windows programs and self-repair in one place", "cl-sub"), False, False, 0)
+    header.pack_start(titles, True, True, 0)
+    terminal_btn = button("Terminal", lambda: spawn(["alacritty"]), tip="Open the admin terminal")
+    terminal_btn.set_valign(Gtk.Align.CENTER)
+    header.pack_end(terminal_btn, False, False, 0)
+    outer.pack_start(header, False, False, 0)
+
+    stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_UP_DOWN, transition_duration=240)
+    sidebar = Gtk.StackSidebar(stack=stack)
+    sidebar.set_size_request(210, -1)
+    body = Gtk.Box()
+    body.pack_start(sidebar, False, False, 0)
+    body.pack_start(stack, True, True, 0)
+    outer.pack_start(body, True, True, 0)
+
+    toast = label("Ready.", "cl-toast")
+    toast.set_ellipsize(3)
+    toast_row = Gtk.Box(margin=8)
+    toast_row.pack_start(toast, True, True, 0)
+    outer.pack_start(toast_row, False, False, 0)
 
     def set_status(msg: str) -> None:
-        GLib.idle_add(lambda: (status_banner.set_text(msg), False)[1])
+        def _apply() -> bool:
+            toast.set_text(msg)
+            ctx = toast.get_style_context()
+            ctx.remove_class("flash")
+            GLib.timeout_add(30, lambda: (ctx.add_class("flash"), False)[1])
+            return False
+
+        GLib.idle_add(_apply)
 
     def append_console(buf: Gtk.TextBuffer, line: str) -> None:
         def _do() -> bool:
-            end = buf.get_end_iter()
-            buf.insert(end, line + "\n")
+            buf.insert(buf.get_end_iter(), line + "\n")
             return False
 
         GLib.idle_add(_do)
 
-    # =========================================================================
-    # TAB 1: Monitor, Mode Kerja & Brightness
-    # =========================================================================
-    tab1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=10)
-    zram_lbl = Gtk.Label(label=read_zram_summary())
-    zram_lbl.set_xalign(0)
-    tab1.pack_start(zram_lbl, False, False, 0)
+    def run_logged(argv: List[str], buf: Gtk.TextBuffer, title: str, done: Optional[Callable[[], None]] = None) -> None:
+        append_console(buf, "$ " + " ".join(argv))
+        set_status(f"{title}...")
 
-    group_lbl = Gtk.Label(label="Loading resource statistics per application group...")
-    group_lbl.set_xalign(0)
-    tab1.pack_start(group_lbl, False, False, 4)
+        def _finished(rc: int) -> None:
+            set_status(f"{title}: {'done' if rc == 0 else f'failed (exit {rc})'}")
+            if done:
+                GLib.idle_add(lambda: (done(), False)[1])
 
-    mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    for label, action in (
-        ("Productivity (AC)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
-        ("Gaming Mode (Freeze BG)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "ac"]), query_cardinal({"cmd": "gaming_mode", "enabled": True}))),
-        ("Battery Saver (BAT)", lambda: (subprocess.Popen(["pkexec", "/usr/bin/tlp", "bat"]), query_cardinal({"cmd": "gaming_mode", "enabled": False}))),
-        ("Server Mode (Headless)", lambda: subprocess.Popen(["pkexec", "/usr/local/bin/closure-mode", "server"])),
-    ):
-        b = Gtk.Button(label=label)
-        b.connect("clicked", lambda _w, fn=action, lbl=label: (fn(), set_status(f"Mode diterapkan: {lbl}")))
-        mode_row.pack_start(b, True, True, 0)
-    tab1.pack_start(mode_row, False, False, 4)
+        run_async_argv(argv, lambda line: append_console(buf, line), _finished)
 
-    bright_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    bright_row.pack_start(Gtk.Label(label="Screen Brightness:"), False, False, 0)
-    bright_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
-    bright_scale.set_value(75)
-    bright_scale.connect(
-        "value-changed",
-        lambda w: subprocess.Popen(["brightnessctl", "set", f"{int(w.get_value())}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-    )
-    bright_row.pack_start(bright_scale, True, True, 0)
-    btn_arandr = Gtk.Button(label="Display Resolution / Monitor (wlr-randr)")
-    btn_arandr.connect(
-        "clicked",
-        lambda *_: subprocess.Popen(["alacritty", "--title", "Monitor", "-e", "sh", "-c", "wlr-randr; echo; echo 'Change: wlr-randr --output NAME --mode 1366x768'; exec $SHELL"]),
-    )
-    bright_row.pack_start(btn_arandr, False, False, 0)
-    tab1.pack_start(bright_row, False, False, 4)
-
-    quick_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    for label, cmd in (
-        ("9-Profile Browser", ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"]),
-        ("File Manager", ["pcmanfm"]),
-        ("Terminal", ["alacritty"]),
-        ("Companion", ["python3", "/usr/lib/closure-os/ui/closure_companion.py"]),
-    ):
-        b = Gtk.Button(label=label)
-        b.connect("clicked", lambda _w, c=cmd: subprocess.Popen(c))
-        quick_row.pack_start(b, True, True, 0)
-    tab1.pack_start(quick_row, False, False, 4)
-    tabs.append_page(tab1, Gtk.Label(label=TABS[0][1]))
-
-    # =========================================================================
-    # TAB 2: Wi-Fi, Bluetooth & Audio (PipeWire)
-    # =========================================================================
-    tab2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
-
-    w_hdr = Gtk.Label(label="WI-FI & NETWORK (NetworkManager)")
-    w_hdr.get_style_context().add_class("sec")
-    w_hdr.set_xalign(0)
-    tab2.pack_start(w_hdr, False, False, 0)
-
-    wifi_store = Gtk.ListStore(str, str, str, str)
-    wifi_view = Gtk.TreeView(model=wifi_store)
-    for i, col_title in enumerate(("SSID", "Sinyal", "Keamanan", "Status")):
-        wifi_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
-    wifi_scroll = Gtk.ScrolledWindow()
-    wifi_scroll.set_min_content_height(110)
-    wifi_scroll.add(wifi_view)
-    tab2.pack_start(wifi_scroll, False, True, 0)
-
-    def scan_wifi(*_a) -> None:
-        set_status("Scanning Wi-Fi networks...")
-
-        def _work() -> None:
-            rows: List[Tuple[str, str, str, str]] = []
+    def in_thread(work: Callable[[], Any], apply: Callable[[Any], None]) -> None:
+        def _run() -> None:
             try:
-                out = subprocess.check_output(
-                    ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"],
-                    text=True,
-                    timeout=10,
-                )
-                for line in out.splitlines():
-                    parts = line.split(":")
-                    if len(parts) >= 4 and parts[0]:
-                        rows.append((parts[0], f"{parts[1]}%", parts[2] or "Open", "Active" if parts[3] == "yes" else "-"))
-            except Exception:
-                pass
+                result = work()
+            except Exception as exc:  # surfaced in the status bar
+                set_status(str(exc))
+                return
+            GLib.idle_add(lambda: (apply(result), False)[1])
 
-            def _apply() -> bool:
-                wifi_store.clear()
-                for r in rows[:20]:
-                    wifi_store.append(list(r))
-                status_banner.set_text(f"Ditemukan {len(rows)} Wi-Fi networks.")
-                return False
+        threading.Thread(target=_run, daemon=True).start()
 
-            GLib.idle_add(_apply)
+    def add_page(index: int, widget: Gtk.Widget) -> None:
+        scroll = Gtk.ScrolledWindow()
+        # AUTOMATIC in both directions: a long value on one page must never widen the window off-screen
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(widget)
+        stack.add_titled(scroll, TABS[index][0], TABS[index][1])
 
-        threading.Thread(target=_work, daemon=True).start()
+    # =========================================================================
+    # 1: Monitor, work mode, display
+    # =========================================================================
+    p1 = page()
+    meters: Dict[str, Tuple[Gtk.ProgressBar, Gtk.Label]] = {}
+    meter_rows = []
+    for key, title in (("cpu", "Processor"), ("ram", "Memory"), ("swap", "zram swap"), ("disk", "System disk")):
+        bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER)
+        value = label("--", "cl-sub")
+        value.set_width_chars(22)
+        name = label(title)
+        name.set_width_chars(12)
+        row = Gtk.Box(spacing=10)
+        row.pack_start(name, False, False, 0)
+        row.pack_start(bar, True, True, 0)
+        row.pack_start(value, False, False, 0)
+        meters[key] = (bar, value)
+        meter_rows.append(row)
+    zram_lbl = label(read_zram_summary(), "cl-sub", wrap=True)
+    p1.pack_start(card("Live resources", *meter_rows, zram_lbl), False, False, 0)
 
-    def connect_selected_wifi(*_a) -> None:
-        sel = wifi_view.get_selection().get_selected()
-        if not sel or sel[1] is None:
-            set_status("Select a Wi-Fi SSID first.")
-            return
-        ssid = wifi_store[sel[1]][0]
-        dlg = Gtk.Dialog(title=f"Connect to {ssid}", transient_for=win, flags=0)
-        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
-        box = dlg.get_content_area()
-        pwd = Gtk.Entry()
-        pwd.set_visibility(False)
-        pwd.set_placeholder_text("Wi-Fi password (leave empty if open)...")
-        box.add(Gtk.Label(label=f"SSID: {ssid}"))
-        box.add(pwd)
-        dlg.show_all()
-        if dlg.run() == Gtk.ResponseType.OK:
-            pw_val = pwd.get_text()
-            argv = ["nmcli", "dev", "wifi", "connect", ssid]
-            if pw_val:
-                argv.extend(["password", pw_val])
-            set_status(f"Connecting to {ssid}...")
-            run_async_argv(
-                argv,
-                lambda line: set_status(f"Wi-Fi: {line}"),
-                lambda rc: set_status(f"Wi-Fi {ssid}: {'Connected' if rc == 0 else 'Connection failed'}"),
+    group_lbl = label("Measuring memory per application group...", "cl-sub", wrap=True)
+
+    def set_mode(title: str, tlp: str, gaming: bool) -> None:
+        spawn(["pkexec", "/usr/bin/tlp", tlp])
+        query_cardinal({"cmd": "gaming_mode", "enabled": gaming})
+        set_status(f"Mode applied: {title}")
+
+    modes = hbox(
+        button("Productivity", lambda: set_mode("Productivity", "ac", False), tip="Balanced, on AC power"),
+        button("Gaming", lambda: set_mode("Gaming", "ac", True), tip="Freeze background apps"),
+        button("Battery saver", lambda: set_mode("Battery saver", "bat", False)),
+        button("Server", lambda: spawn(["pkexec", "/usr/local/bin/closure-mode", "server"]), "destructive-action",
+               "Headless server profile"),
+        expand=True,
+    )
+    p1.pack_start(card("Work mode", modes, group_lbl), False, False, 0)
+
+    bright = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
+    bright.set_value(read_brightness())
+    bright.connect("value-changed", lambda w: spawn(["brightnessctl", "set", f"{int(w.get_value())}%"]))
+    p1.pack_start(card("Display", bright, hbox(
+        button("Resolution and monitors", lambda: spawn(
+            ["alacritty", "--title", "Monitor", "-e", "sh", "-c",
+             "wlr-randr; echo; echo 'Change: wlr-randr --output NAME --mode 1366x768'; exec $SHELL"])),
+        button("9-profile browser", lambda: spawn(
+            ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"])),
+        button("Files", lambda: spawn(["pcmanfm"])),
+    )), False, False, 0)
+    add_page(0, p1)
+
+    # =========================================================================
+    # 2: Network, Bluetooth, audio
+    # =========================================================================
+    p2 = page()
+    wifi_store, wifi_view, wifi_scroll = table(("Network", "Signal", "Security", "Status"), 180)
+    wifi_state = label("Press Scan to search for networks.", "cl-sub", wrap=True)
+
+    def scan_wifi() -> None:
+        wifi_state.set_text("Scanning...")
+
+        def _work() -> Tuple[List[WifiNetwork], str]:
+            subprocess.run(["nmcli", "radio", "wifi", "on"], capture_output=True, timeout=10, check=False)
+            res = subprocess.run(
+                ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"],
+                capture_output=True, text=True, timeout=25, check=False,
             )
-        dlg.destroy()
+            return parse_nmcli_wifi(res.stdout), res.stderr.strip()
 
-    wifi_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for lbl, fn in (
-        ("Scan Wi-Fi", scan_wifi),
-        ("Connect SSID", connect_selected_wifi),
-        ("Wi-Fi ON", lambda *_: subprocess.Popen(["nmcli", "radio", "wifi", "on"])),
-        ("Wi-Fi OFF", lambda *_: subprocess.Popen(["nmcli", "radio", "wifi", "off"])),
-        ("VPN / IP Lanjutan", lambda *_: subprocess.Popen(["nm-connection-editor"])),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", fn)
-        wifi_btns.pack_start(b, True, True, 0)
-    tab2.pack_start(wifi_btns, False, False, 2)
+        def _apply(result: Tuple[List[WifiNetwork], str]) -> None:
+            rows, err = result
+            wifi_store.clear()
+            for net in rows:
+                wifi_store.append([net.ssid, f"{net.signal}%", net.security, "Connected" if net.active else ""])
+            if rows:
+                wifi_state.set_text(f"{len(rows)} networks found. Double-click one to connect.")
+            else:
+                wifi_state.set_text(err or "No networks found. Check that airplane mode is off, then press "
+                                           "'Repair Wi-Fi' so Cardinal can reload the driver.")
 
-    bt_hdr = Gtk.Label(label="BLUETOOTH (BlueZ + WirePlumber A2DP/LDAC/HFP)")
-    bt_hdr.get_style_context().add_class("sec")
-    bt_hdr.set_xalign(0)
-    tab2.pack_start(bt_hdr, False, False, 4)
+        in_thread(_work, _apply)
 
-    bt_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for lbl, cmd in (
-        ("Bluetooth ON", ["bluetoothctl", "power", "on"]),
-        ("Bluetooth OFF", ["bluetoothctl", "power", "off"]),
-        ("Open Bluetooth Manager (Blueman)", ["blueman-manager"]),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", lambda _w, c=cmd, l=lbl: (subprocess.Popen(c), set_status(f"Bluetooth: {l}")))
-        bt_btns.pack_start(b, True, True, 0)
-    tab2.pack_start(bt_btns, False, False, 2)
-
-    au_hdr = Gtk.Label(label="AUDIO SPEAKER & MIKROFON (PipeWire 48kHz / Quantum 512)")
-    au_hdr.get_style_context().add_class("sec")
-    au_hdr.set_xalign(0)
-    tab2.pack_start(au_hdr, False, False, 4)
-
-    spk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    spk_row.pack_start(Gtk.Label(label="Speaker:"), False, False, 0)
-    spk_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-    spk_scale.set_value(70)
-    spk_scale.connect("value-changed", lambda w: subprocess.Popen(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(w.get_value())}%"]))
-    spk_row.pack_start(spk_scale, True, True, 0)
-    btn_mute_spk = Gtk.Button(label="Mute Speaker")
-    btn_mute_spk.connect("clicked", lambda *_: subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]))
-    spk_row.pack_start(btn_mute_spk, False, False, 0)
-    tab2.pack_start(spk_row, False, False, 2)
-
-    mic_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    mic_row.pack_start(Gtk.Label(label="Mikrofon:"), False, False, 0)
-    mic_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-    mic_scale.set_value(70)
-    mic_scale.connect("value-changed", lambda w: subprocess.Popen(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@", f"{int(w.get_value())}%"]))
-    mic_row.pack_start(mic_scale, True, True, 0)
-    btn_mute_mic = Gtk.Button(label="Mute Mic")
-    btn_mute_mic.connect("clicked", lambda *_: subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]))
-    btn_pavu = Gtk.Button(label="Per-Application Mixer (pavucontrol)")
-    btn_pavu.connect("clicked", lambda *_: subprocess.Popen(["pavucontrol"]))
-    mic_row.pack_start(btn_mute_mic, False, False, 0)
-    mic_row.pack_start(btn_pavu, False, False, 0)
-    tab2.pack_start(mic_row, False, False, 2)
-    tabs.append_page(tab2, Gtk.Label(label=TABS[1][1]))
-
-    # =========================================================================
-    # TAB 3: Interactive Task Manager & Systemd Service Manager
-    # =========================================================================
-    tab3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
-
-    proc_store = Gtk.ListStore(int, str, str, str)
-    proc_view = Gtk.TreeView(model=proc_store)
-    for i, col_title in enumerate(("PID", "Process", "CPU%", "RAM (MB)")):
-        proc_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
-    proc_scroll = Gtk.ScrolledWindow()
-    proc_scroll.set_min_content_height(170)
-    proc_scroll.add(proc_view)
-    tab3.pack_start(proc_scroll, True, True, 0)
-
-    def refresh_tasks(*_a) -> None:
-        proc_store.clear()
-        for pid, name, cpu, ram_mb in list_top_processes(25):
-            proc_store.append([pid, name, f"{cpu:.1f}%", f"{ram_mb:.1f}"])
-
-    def signal_selected_proc(sig: int) -> None:
-        sel = proc_view.get_selection().get_selected()
-        if not sel or sel[1] is None:
-            set_status("Select a process in the table first.")
+    def connect_wifi(*_a) -> None:
+        model, it = wifi_view.get_selection().get_selected()
+        if it is None:
+            set_status("Select a network first.")
             return
-        pid, name = proc_store[sel[1]][0], proc_store[sel[1]][1]
+        ssid, security = model[it][0], model[it][2]
+        password = ""
+        if security != "Open":
+            dlg = Gtk.Dialog(title=f"Connect to {ssid}", transient_for=win, modal=True)
+            dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            ok = dlg.add_button("Connect", Gtk.ResponseType.OK)
+            ok.get_style_context().add_class("suggested-action")
+            dlg.set_default_response(Gtk.ResponseType.OK)
+            entry = Gtk.Entry(visibility=False, activates_default=True, placeholder_text="Wi-Fi password")
+            show = Gtk.CheckButton(label="Show password")
+            show.connect("toggled", lambda w: entry.set_visibility(w.get_active()))
+            content = dlg.get_content_area()
+            content.set_spacing(8)
+            content.set_property("margin", 14)
+            content.add(label(f"Password for {ssid}"))
+            content.add(entry)
+            content.add(show)
+            dlg.show_all()
+            response = dlg.run()
+            password = entry.get_text()
+            dlg.destroy()
+            if response != Gtk.ResponseType.OK:
+                return
+        set_status(f"Connecting to {ssid}...")
+        lines: List[str] = []
+
+        def _done(rc: int) -> None:
+            reason = lines[-1] if lines else f"exit {rc}"
+            set_status(f"Connected to {ssid}." if rc == 0 else f"Could not connect to {ssid}: {reason}")
+            GLib.idle_add(lambda: (scan_wifi(), False)[1])
+
+        run_async_argv(wifi_connect_argv(ssid, password), lines.append, _done)
+
+    def repair_wifi() -> None:
+        resp = query_cardinal({"cmd": "heal", "fault_type": "driver", "target": "rtw88_8821ce"})
+        set_status(f"Repair Wi-Fi: {describe_reply(resp)}")
+
+    wifi_view.connect("row-activated", connect_wifi)
+    p2.pack_start(card("Wi-Fi", wifi_scroll, wifi_state, hbox(
+        button("Scan", scan_wifi, "suggested-action"),
+        button("Connect", connect_wifi),
+        button("Turn off", lambda: spawn(["nmcli", "radio", "wifi", "off"])),
+        button("Repair Wi-Fi", repair_wifi, tip="Reload the wireless driver through Cardinal SAO"),
+        button("Advanced (VPN, IP)", lambda: spawn(["nm-connection-editor"])),
+    )), False, False, 0)
+
+    p2.pack_start(card("Bluetooth", hbox(
+        button("Turn on", lambda: (spawn(["bluetoothctl", "power", "on"]), set_status("Bluetooth on."))),
+        button("Turn off", lambda: (spawn(["bluetoothctl", "power", "off"]), set_status("Bluetooth off."))),
+        button("Pair and manage devices", lambda: spawn(["blueman-manager"])),
+    )), False, False, 0)
+
+    def volume_row(title: str, target: str) -> Gtk.Box:
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        scale.set_value(read_volume(target))
+        scale.connect("value-changed", lambda w: spawn(["wpctl", "set-volume", target, f"{int(w.get_value())}%"]))
+        name = label(title)
+        name.set_width_chars(11)
+        row = Gtk.Box(spacing=8)
+        row.pack_start(name, False, False, 0)
+        row.pack_start(scale, True, True, 0)
+        row.pack_start(button("Mute", lambda: spawn(["wpctl", "set-mute", target, "toggle"])), False, False, 0)
+        return row
+
+    p2.pack_start(card("Audio", volume_row("Speaker", "@DEFAULT_AUDIO_SINK@"),
+                       volume_row("Microphone", "@DEFAULT_AUDIO_SOURCE@"),
+                       hbox(button("Per-application mixer", lambda: spawn(["pavucontrol"])))), False, False, 0)
+    add_page(1, p2)
+
+    # =========================================================================
+    # 3: Tasks and services
+    # =========================================================================
+    p3 = page()
+    proc_store, proc_view, proc_scroll = table(("Process", "PID", "CPU", "Memory"), 240)
+
+    def refresh_tasks() -> None:
+        def _apply(rows: List[Tuple[int, str, float, float]]) -> None:
+            proc_store.clear()
+            for pid, name, cpu, ram_mb in rows:
+                proc_store.append([name, str(pid), f"{cpu:.1f}%", f"{ram_mb:.1f} MB"])
+
+        in_thread(lambda: list_top_processes(30), _apply)
+
+    def signal_selected(sig: int) -> None:
+        model, it = proc_view.get_selection().get_selected()
+        if it is None:
+            set_status("Select a process first.")
+            return
+        name, pid = model[it][0], int(model[it][1])
         if name.lower() in UNSAVED_DATA_EDITORS:
-            md = Gtk.MessageDialog(
-                transient_for=win,
-                flags=0,
-                message_type=Gtk.MessageType.WARNING,
-                buttons=Gtk.ButtonsType.YES_NO,
-                text=f"Peringatan Unsaved-Data Whitelist: '{name}' (PID {pid})",
-            )
-            md.format_secondary_text("This application may have unsaved documents. Stop it anyway?")
-            ans = md.run()
+            md = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.WARNING,
+                                   buttons=Gtk.ButtonsType.YES_NO, text=f"'{name}' may have unsaved work")
+            md.format_secondary_text("Stop it anyway? Unsaved changes will be lost.")
+            answer = md.run()
             md.destroy()
-            if ans != Gtk.ResponseType.YES:
+            if answer != Gtk.ResponseType.YES:
                 return
         try:
             os.kill(pid, sig)
-            set_status(f"Signal {sig} sent to {name} (PID {pid}).")
-            refresh_tasks()
+            set_status(f"Stopped {name} (PID {pid}).")
         except PermissionError:
-            set_status(f"Permission denied stopping PID {pid} ({name}).")
+            set_status(f"Permission denied for {name} (PID {pid}).")
         except ProcessLookupError:
-            refresh_tasks()
+            set_status(f"{name} has already exited.")
+        GLib.timeout_add(400, lambda: (refresh_tasks(), False)[1])
 
-    proc_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for lbl, fn in (
-        ("Refresh Processes", refresh_tasks),
-        ("Akhiri Halus (SIGTERM)", lambda *_: signal_selected_proc(signal.SIGTERM)),
-        ("Paksa Henti (SIGKILL)", lambda *_: signal_selected_proc(signal.SIGKILL)),
-        ("Freeze Background Slice", lambda *_: set_status(str(query_cardinal({"cmd": "freeze", "slice": "closure-background.slice"})))),
-        ("Unfreeze Background Slice", lambda *_: set_status(str(query_cardinal({"cmd": "unfreeze", "slice": "closure-background.slice"})))),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", fn)
-        proc_btns.pack_start(b, True, True, 0)
-    tab3.pack_start(proc_btns, False, False, 2)
+    def freeze(cmd: str) -> None:
+        resp = query_cardinal({"cmd": cmd, "slice": "closure-background.slice"})
+        set_status(f"Background apps {cmd}: {describe_reply(resp)}")
 
-    svc_hdr = Gtk.Label(label="SYSTEMD SERVICE MANAGER")
-    svc_hdr.get_style_context().add_class("sec")
-    svc_hdr.set_xalign(0)
-    tab3.pack_start(svc_hdr, False, False, 4)
+    p3.pack_start(card("Processes", proc_scroll, hbox(
+        button("Refresh", refresh_tasks),
+        button("End task", lambda: signal_selected(signal.SIGTERM)),
+        button("Force stop", lambda: signal_selected(signal.SIGKILL), "destructive-action"),
+        button("Freeze background", lambda: freeze("freeze")),
+        button("Unfreeze", lambda: freeze("unfreeze")),
+    )), False, False, 0)
 
-    svc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     svc_combo = Gtk.ComboBoxText()
-    for u in MANAGED_SERVICES:
-        svc_combo.append_text(u)
+    for unit_name in MANAGED_SERVICES:
+        svc_combo.append_text(unit_name)
     svc_combo.set_active(0)
-    svc_row.pack_start(svc_combo, True, True, 0)
+    svc_buf, svc_log = console(90)
 
     def control_svc(action: str) -> None:
         unit = svc_combo.get_active_text()
-        if not unit:
-            return
-        set_status(f"Running systemctl {action} {unit}...")
-        run_async_argv(
-            ["pkexec", "/usr/bin/systemctl", action, unit],
-            lambda line: set_status(f"{unit}: {line}"),
-            lambda rc: set_status(f"systemctl {action} {unit}: {'SUCCEEDED' if rc == 0 else f'FAILED ({rc})'}"),
-        )
+        if unit:
+            run_logged(["pkexec", "/usr/bin/systemctl", action, unit], svc_buf, f"{action} {unit}")
 
-    for lbl, act in (("Start", "start"), ("Stop", "stop"), ("Restart", "restart")):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", lambda _w, a=act: control_svc(a))
-        svc_row.pack_start(b, False, False, 0)
-    tab3.pack_start(svc_row, False, False, 2)
-    tabs.append_page(tab3, Gtk.Label(label=TABS[2][1]))
+    svc_row = Gtk.Box(spacing=8)
+    svc_row.pack_start(svc_combo, True, True, 0)
+    for title, action in (("Start", "start"), ("Stop", "stop"), ("Restart", "restart")):
+        svc_row.pack_start(button(title, lambda a=action: control_svc(a)), False, False, 0)
+    p3.pack_start(card("System services", svc_row, svc_log), False, False, 0)
+    add_page(2, p3)
 
     # =========================================================================
-    # TAB 4: Integrated Proton subsystem (updated separately from the OS)
+    # 4: Windows programs (Proton)
     # =========================================================================
-    tab4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
-    proton_info_lbl = Gtk.Label(label="Membaca status subsistem Proton terintegrasi...")
-    proton_info_lbl.set_xalign(0)
-    tab4.pack_start(proton_info_lbl, False, False, 0)
+    p4 = page()
+    proton_info_lbl = label("Reading the Proton subsystem...", "cl-sub", wrap=True)
+    proton_buf, proton_log = console(120)
+    pfx_entry = Gtk.Entry(text="default", placeholder_text="Prefix name, one per app (e.g. my-game)")
 
-    proton_log_buf = Gtk.TextBuffer()
-    upd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for label, subcmd in (
-        ("Cek Update Proton", ["/usr/local/bin/closure-proton-update", "check"]),
-        ("Update Proton (independent)", ["pkexec", "/usr/local/bin/closure-proton-update", "update"]),
-        ("Rollback Proton", ["pkexec", "/usr/local/bin/closure-proton-update", "rollback"]),
-    ):
-        b = Gtk.Button(label=label)
-        b.connect(
-            "clicked",
-            lambda _w, c=subcmd, lbl=label: (
-                set_status(f"Proton: {lbl}..."),
-                run_async_argv(c, lambda l: append_console(proton_log_buf, l), lambda rc: set_status(f"{lbl} selesai (rc={rc})")),
-            ),
-        )
-        upd_row.pack_start(b, True, True, 0)
-    tab4.pack_start(upd_row, False, False, 2)
+    def open_program() -> None:
+        dlg = Gtk.FileChooserNative(title="Choose a program to install or run", transient_for=win,
+                                    action=Gtk.FileChooserAction.OPEN)
+        filt = Gtk.FileFilter()
+        filt.set_name("Programs (Windows, Arch package, AppImage, Flatpak)")
+        for pattern in ("*.exe", "*.EXE", "*.msi", "*.MSI", "*.bat", "*.pkg.tar.zst", "*.pkg.tar.xz",
+                        "*.AppImage", "*.appimage", "*.flatpak", "*.flatpakref", "*.deb", "*.rpm"):
+            filt.add_pattern(pattern)
+        dlg.add_filter(filt)
+        everything = Gtk.FileFilter()
+        everything.set_name("All files")
+        everything.add_pattern("*")
+        dlg.add_filter(everything)
+        if dlg.run() == Gtk.ResponseType.ACCEPT:
+            spawn(["closure-install", dlg.get_filename()])
+        dlg.destroy()
 
-    pfx_entry = Gtk.Entry()
-    pfx_entry.set_text("default")
-    pfx_entry.set_placeholder_text("Nama prefix Proton terisolasi (mis. game-1)")
-    tab4.pack_start(pfx_entry, False, False, 2)
+    checks = {
+        "dxvk": Gtk.CheckButton(label="DXVK (Direct3D 9-11 on Vulkan)"),
+        "vkd3d_proton": Gtk.CheckButton(label="VKD3D-Proton (Direct3D 12)"),
+        "ntsync": Gtk.CheckButton(label="NTSYNC"),
+    }
+    for chk in checks.values():
+        chk.set_active(True)
 
-    chk_dxvk = Gtk.CheckButton(label="DXVK (D3D9/10/11 -> Vulkan)")
-    chk_dxvk.set_active(True)
-    chk_vkd3d = Gtk.CheckButton(label="VKD3D-Proton (D3D12 -> Vulkan)")
-    chk_vkd3d.set_active(True)
-    chk_ntsync = Gtk.CheckButton(label="Kernel NTSYNC (/dev/ntsync)")
-    chk_ntsync.set_active(True)
-    chk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    for c in (chk_dxvk, chk_vkd3d, chk_ntsync):
-        chk_row.pack_start(c, False, False, 0)
-    tab4.pack_start(chk_row, False, False, 2)
-
-    def save_prefix_opts(*_a) -> None:
+    def save_prefix() -> None:
         name = pfx_entry.get_text().strip() or "default"
         for p in ("/usr/lib/closure-os", str(Path(__file__).resolve().parent.parent)):
             if p not in sys.path:
@@ -621,318 +791,322 @@ def launch_gui(initial_tab: str = "monitor") -> int:
         try:
             from compat.closure_proton_runner import save_prefix_config
 
-            save_prefix_config(
-                name,
-                {"dxvk": chk_dxvk.get_active(), "vkd3d_proton": chk_vkd3d.get_active(), "ntsync": chk_ntsync.get_active()},
-            )
-            set_status(f"Prefix Proton '{name}' tersimpan.")
+            save_prefix_config(name, {key: chk.get_active() for key, chk in checks.items()})
+            set_status(f"Prefix '{name}' saved.")
         except Exception as exc:
-            set_status(f"Failed to save prefix: {exc}")
+            set_status(f"Could not save the prefix: {exc}")
 
-    def launch_exe_dialog(*_a) -> None:
-        dlg = Gtk.FileChooserDialog(title="Choose a Windows Application (.exe)", parent=win, action=Gtk.FileChooserAction.OPEN)
-        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
-        if dlg.run() == Gtk.ResponseType.OK:
-            exe = dlg.get_filename()
-            name = pfx_entry.get_text().strip() or "default"
-            subprocess.Popen(["closure-proton", "--prefix", name, exe])
-            set_status(f"Running {Path(exe).name} in Proton prefix '{name}'")
-        dlg.destroy()
-
-    def heal_selected_prefix(*_a) -> None:
+    def heal_prefix() -> None:
         name = pfx_entry.get_text().strip() or "default"
         target = str(Path.home() / ".local/share/closure/proton-prefixes" / name)
         resp = query_cardinal({"cmd": "heal", "fault_type": "proton_prefix", "target": target})
-        append_console(proton_log_buf, json.dumps(resp))
-        set_status(f"Cardinal Heal Prefix '{name}': {resp.get('action', resp.get('error'))}")
+        append_console(proton_buf, json.dumps(resp))
+        set_status(f"Repair '{name}': {describe_reply(resp)}")
 
-    pfx_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for lbl, fn in (
-        ("Save / Create Prefix", save_prefix_opts),
-        ("Run .exe in Prefix", launch_exe_dialog),
-        ("One-Click Heal Prefix", heal_selected_prefix),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", fn)
-        pfx_btns.pack_start(b, True, True, 0)
-    tab4.pack_start(pfx_btns, False, False, 2)
-
-    p_log_tv = Gtk.TextView(buffer=proton_log_buf)
-    p_log_tv.set_editable(False)
-    p_scroll = Gtk.ScrolledWindow()
-    p_scroll.add(p_log_tv)
-    tab4.pack_start(p_scroll, True, True, 2)
-    tabs.append_page(tab4, Gtk.Label(label=TABS[3][1]))
+    p4.pack_start(card("Install or run a program",
+                       label("Pick a downloaded .exe or .msi (or a Linux package). Double-clicking such a file "
+                             "in the file manager does the same.", wrap=True),
+                       hbox(button("Open program...", open_program, "suggested-action"))), False, False, 0)
+    p4.pack_start(card("Proton runtime", proton_info_lbl, hbox(
+        button("Check for updates", lambda: run_logged(
+            ["/usr/local/bin/closure-proton-update", "check"], proton_buf, "Proton update check")),
+        button("Download latest GE-Proton", lambda: run_logged(
+            ["pkexec", "/usr/local/bin/closure-proton-update", "update"], proton_buf, "Proton update")),
+        button("Roll back", lambda: run_logged(
+            ["pkexec", "/usr/local/bin/closure-proton-update", "rollback"], proton_buf, "Proton rollback")),
+    )), False, False, 0)
+    p4.pack_start(card("Isolated prefix", pfx_entry, hbox(*checks.values()), hbox(
+        button("Save prefix", save_prefix), button("Repair prefix", heal_prefix)), proton_log), False, False, 0)
+    add_page(3, p4)
 
     # =========================================================================
-    # TAB 5: Applications & Arch Packages (pacman GUI + Streaming Output)
+    # 5: Applications
     # =========================================================================
-    tab5 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
-    pkg_console_buf = Gtk.TextBuffer()
+    p5 = page()
+    pkg_buf, pkg_log = console(130)
+    search_entry = Gtk.SearchEntry(placeholder_text="Search Arch packages, e.g. vlc, obs, discord")
+    results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    results_scroll = Gtk.ScrolledWindow()
+    results_scroll.set_min_content_height(300)
+    results_scroll.add(results)
 
-    top_pkg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    pkg_entry = Gtk.Entry()
-    pkg_entry.set_placeholder_text("Search or enter an Arch package name (e.g. git, vlc, docker, libreoffice-fresh)...")
-    top_pkg.pack_start(pkg_entry, True, True, 0)
+    def pacman(args: List[str], title: str) -> None:
+        run_logged(["pkexec", "/usr/bin/pacman", *args], pkg_buf, title, done=lambda: search())
 
-    def run_pacman_action(verb: str, pkg_name: str = "") -> None:
-        if verb == "install":
-            if not validate_package_name(pkg_name):
-                set_status(f"Invalid Arch package name: '{pkg_name}'.")
-                return
-            # Full sync + upgrade prevents partial-upgrade breakage on Arch and works on fresh Live ISO
-            argv = ["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm", "--needed", pkg_name]
-        elif verb == "remove":
-            if not validate_package_name(pkg_name):
-                set_status(f"Invalid Arch package name: '{pkg_name}'.")
-                return
-            argv = ["pkexec", "/usr/bin/pacman", "-Rns", "--noconfirm", pkg_name]
-        elif verb == "search":
-            q = pkg_name.strip()
-            if not q:
-                return
-            argv = ["pacman", "-Ss", q]
-        elif verb == "update_os":
-            argv = ["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm"]
+    def install(pkg: str) -> None:
+        if validate_package_name(pkg):
+            # full sync + upgrade: a partial upgrade is what breaks Arch
+            pacman(["-Syu", "--noconfirm", "--needed", pkg], f"Install {pkg}")
+
+    def remove(pkg: str) -> None:
+        if validate_package_name(pkg):
+            pacman(["-Rns", "--noconfirm", pkg], f"Remove {pkg}")
+
+    def result_row(name: str, desc: str, installed: bool, meta: str) -> Gtk.ListBoxRow:
+        box = Gtk.Box(spacing=10, margin=6)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        title = label(name)
+        sub = label(f"{desc}   {meta}", "cl-sub")
+        sub.set_ellipsize(3)
+        text.pack_start(title, False, False, 0)
+        text.pack_start(sub, False, False, 0)
+        box.pack_start(text, True, True, 0)
+        if installed:
+            box.pack_end(button("Remove", lambda: remove(name), "destructive-action"), False, False, 0)
         else:
-            return
-        append_console(pkg_console_buf, f"$ {' '.join(argv)}")
-        set_status(f"pacman {verb} {pkg_name}...")
-        run_async_argv(
-            argv,
-            lambda line: append_console(pkg_console_buf, line),
-            lambda rc: set_status(f"Selesai pacman {verb} {pkg_name} (rc={rc})"),
-        )
+            box.pack_end(button("Install", lambda: install(name), "suggested-action"), False, False, 0)
+        row = Gtk.ListBoxRow(activatable=False)
+        row.add(box)
+        return row
 
-    for lbl, verb in (("Search", "search"), ("Pasang", "install"), ("Remove", "remove")):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", lambda _w, v=verb: run_pacman_action(v, pkg_entry.get_text().strip()))
-        top_pkg.pack_start(b, False, False, 0)
-    btn_upd_os = Gtk.Button(label="Update OS pacman -Syu (separate from Proton)")
-    btn_upd_os.connect("clicked", lambda *_: run_pacman_action("update_os"))
-    top_pkg.pack_start(btn_upd_os, False, False, 0)
-    tab5.pack_start(top_pkg, False, False, 0)
+    def show_rows(rows: List[Gtk.ListBoxRow]) -> None:
+        for child in results.get_children():
+            results.remove(child)
+        for row in rows:
+            results.add(row)
+        results.show_all()
 
-    cat_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
-    for idx, (title, pkg, tip) in enumerate(CURATED_APP_CATALOG):
-        b = Gtk.Button(label=f"+ {title}")
-        b.set_tooltip_text(f"{tip} (Arch package: {pkg})")
-        b.connect("clicked", lambda _w, p=pkg: run_pacman_action("install", p))
-        cat_grid.attach(b, idx % 2, idx // 2, 1, 1)
-    tab5.pack_start(cat_grid, False, False, 4)
+    def search(*_a) -> None:
+        query = search_entry.get_text().strip()
 
-    pkg_tv = Gtk.TextView(buffer=pkg_console_buf)
-    pkg_tv.set_editable(False)
-    pkg_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-    pkg_scroll = Gtk.ScrolledWindow()
-    pkg_scroll.add(pkg_tv)
-    tab5.pack_start(pkg_scroll, True, True, 2)
-    tabs.append_page(tab5, Gtk.Label(label=TABS[4][1]))
+        def _work() -> Any:
+            if not shutil.which("pacman"):
+                raise RuntimeError("The package manager is not available on this system.")
+            if not query:
+                installed = subprocess.run(["pacman", "-Qq"], capture_output=True, text=True, timeout=10,
+                                           check=False).stdout.split()
+                return [PackageHit("", pkg, "", desc, pkg in installed) for _t, pkg, desc in CURATED_APP_CATALOG]
+            res = subprocess.run(["pacman", "-Ss", "--", query], capture_output=True, text=True, timeout=30,
+                                 check=False)
+            return parse_pacman_search(res.stdout)[:60]
+
+        def _apply(hits: List[PackageHit]) -> None:
+            show_rows([result_row(h.name, h.description, h.installed, f"{h.repo} {h.version}".strip()) for h in hits])
+            if query:
+                set_status(f"{len(hits)} packages match '{query}'." if hits else
+                           f"No package matches '{query}'. Try Flathub below.")
+
+        in_thread(_work, _apply)
+
+    def search_flathub() -> None:
+        query = search_entry.get_text().strip()
+        url = "https://flathub.org/apps/search?q=" + urllib.parse.quote(query)
+        spawn(["xdg-open", url])
+
+    search_entry.connect("activate", search)
+    search_entry.connect("search-changed", lambda w: None if w.get_text().strip() else search())
+    search_row = Gtk.Box(spacing=8)
+    search_row.pack_start(search_entry, True, True, 0)
+    search_row.pack_start(button("Search", search, "suggested-action"), False, False, 0)
+    p5.pack_start(card("App store", search_row, results_scroll, hbox(
+        button("Install from a file...", open_program),
+        button("Search on Flathub", search_flathub, tip="Downloaded .flatpakref files open with Closure OS"),
+        button("Update the whole system", lambda: pacman(["-Syu", "--noconfirm"], "System update")),
+    ), pkg_log), False, False, 0)
+    add_page(4, p5)
 
     # =========================================================================
-    # TAB 6: Storage (USB Auto-Mount), GUI OS Installer, Server Firewall & MCP Audit
+    # 6: Storage and server
     # =========================================================================
-    tab6 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
+    p6 = page()
+    disk_store, disk_view, disk_scroll = table(("Device", "Size", "Filesystem", "Mounted at", "Type"), 150)
 
-    disk_store = Gtk.ListStore(str, str, str, str, str)
-    disk_view = Gtk.TreeView(model=disk_store)
-    for i, col_title in enumerate(("Device", "Ukuran", "FS", "Mountpoint", "Tipe")):
-        disk_view.append_column(Gtk.TreeViewColumn(col_title, Gtk.CellRendererText(), text=i))
-    disk_scroll = Gtk.ScrolledWindow()
-    disk_scroll.set_min_content_height(105)
-    disk_scroll.add(disk_view)
-    tab6.pack_start(disk_scroll, False, True, 0)
+    def refresh_disks() -> None:
+        def _apply(devices: List[Dict[str, str]]) -> None:
+            disk_store.clear()
+            for d in devices:
+                disk_store.append([d["dev"], d["size"], d["fstype"], d["mount"], d["removable"]])
 
-    def refresh_disks(*_a) -> None:
-        disk_store.clear()
-        for d in list_block_devices():
-            disk_store.append([d["dev"], d["size"], d["fstype"], d["mount"], d["removable"]])
+        in_thread(list_block_devices, _apply)
 
     def disk_action(verb: str) -> None:
-        sel = disk_view.get_selection().get_selected()
-        if not sel or sel[1] is None:
-            set_status("Select a partition/USB first.")
+        model, it = disk_view.get_selection().get_selected()
+        if it is None:
+            set_status("Select a partition first.")
             return
-        dev = disk_store[sel[1]][0]
-        argv = ["udisksctl", verb, "-b", dev]
-        run_async_argv(argv, lambda l: set_status(l), lambda _rc: refresh_disks())
+        run_async_argv(["udisksctl", verb, "-b", model[it][0]], set_status,
+                       lambda _rc: GLib.idle_add(lambda: (refresh_disks(), False)[1]))
 
-    dsk_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for lbl, fn in (
-        ("Refresh Storage/USB", refresh_disks),
-        ("Mount Partisi/USB", lambda *_: disk_action("mount")),
-        ("Safe Eject / Unmount", lambda *_: disk_action("unmount")),
-        ("Install Closure OS to SSD (GUI)", lambda *_: subprocess.Popen(["closure-installer-gui"])),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", fn)
-        dsk_btns.pack_start(b, True, True, 0)
-    tab6.pack_start(dsk_btns, False, False, 2)
+    p6.pack_start(card("Disks and USB", disk_scroll, hbox(
+        button("Refresh", refresh_disks),
+        button("Mount", lambda: disk_action("mount")),
+        button("Safely remove", lambda: disk_action("unmount")),
+        button("Install Closure OS to a disk", lambda: spawn(["closure-installer-gui"]), "suggested-action"),
+    )), False, False, 0)
 
-    srv_hdr = Gtk.Label(label="SERVER FIREWALL (nftables), SSH KEY & MCP AUDIT")
-    srv_hdr.get_style_context().add_class("sec")
-    srv_hdr.set_xalign(0)
-    tab6.pack_start(srv_hdr, False, False, 4)
-
-    fw_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    port_entry = Gtk.Entry()
-    port_entry.set_placeholder_text("Port TCP (mis. 80, 443, 8080 — 7878 dilarang)")
-    fw_row.pack_start(port_entry, True, True, 0)
-    srv_log_buf = Gtk.TextBuffer()
+    port_entry = Gtk.Entry(placeholder_text="TCP port, e.g. 8080 (7878 is reserved)")
+    srv_buf, srv_log = console(110)
 
     def run_fw(action: str) -> None:
+        argv = ["pkexec", "/usr/libexec/closure-os/closure-firewall-helper"]
         if action == "list":
-            argv = ["pkexec", "/usr/libexec/closure-os/closure-firewall-helper", "list"]
-        else:
-            p = validate_firewall_port(port_entry.get_text())
-            if p is None:
-                set_status("Invalid or blocked port (MCP port 7878 must not be public).")
-                return
-            argv = ["pkexec", "/usr/libexec/closure-os/closure-firewall-helper", action, "tcp", str(p)]
-        run_async_argv(argv, lambda l: append_console(srv_log_buf, l), lambda rc: set_status(f"Firewall {action} selesai (rc={rc})"))
+            run_logged(argv + ["list"], srv_buf, "Firewall rules")
+            return
+        port = validate_firewall_port(port_entry.get_text())
+        if port is None:
+            set_status("Invalid or blocked port (7878 must never be public).")
+            return
+        run_logged(argv + [action, "tcp", str(port)], srv_buf, f"Firewall {action} {port}")
 
-    def open_ssh_key_dialog(*_a) -> None:
-        dlg = Gtk.Dialog(title="Add SSH Public Key", transient_for=win, flags=0)
-        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OK, Gtk.ResponseType.OK)
-        box = dlg.get_content_area()
-        key_entry = Gtk.Entry()
-        key_entry.set_width_chars(64)
-        key_entry.set_placeholder_text("ssh-ed25519 AAAA... user@host")
-        box.add(Gtk.Label(label="Tempel SSH Public Key (~/.ssh/authorized_keys):"))
-        box.add(key_entry)
+    def add_key() -> None:
+        dlg = Gtk.Dialog(title="Add SSH public key", transient_for=win, modal=True)
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Add key", Gtk.ResponseType.OK).get_style_context().add_class("suggested-action")
+        entry = Gtk.Entry(width_chars=64, placeholder_text="ssh-ed25519 AAAA... user@host")
+        content = dlg.get_content_area()
+        content.set_property("margin", 14)
+        content.add(label("Paste the public key for ~/.ssh/authorized_keys"))
+        content.add(entry)
         dlg.show_all()
         if dlg.run() == Gtk.ResponseType.OK:
-            ok, msg = add_ssh_authorized_key(key_entry.get_text())
+            _ok, msg = add_ssh_authorized_key(entry.get_text())
             set_status(msg)
-            append_console(srv_log_buf, f"[SSH] {msg}")
+            append_console(srv_buf, f"[SSH] {msg}")
         dlg.destroy()
 
-    def load_mcp_audit(*_a) -> None:
+    def load_audit() -> None:
         if MCP_AUDIT_LOG.exists():
             lines = MCP_AUDIT_LOG.read_text(encoding="utf-8", errors="ignore").splitlines()[-25:]
-            srv_log_buf.set_text("\n".join(lines) or "MCP audit log is empty.")
+            srv_buf.set_text("\n".join(lines) or "The MCP audit log is empty.")
         else:
-            srv_log_buf.set_text("Log audit /var/log/closure-agentd-audit.jsonl does not exist yet.")
+            srv_buf.set_text(f"{MCP_AUDIT_LOG} does not exist yet.")
 
-    for lbl, fn in (
-        ("Open Port", lambda *_: run_fw("allow")),
-        ("Close Port", lambda *_: run_fw("deny")),
-        ("Lihat Ruleset", lambda *_: run_fw("list")),
-        ("+ SSH Key", open_ssh_key_dialog),
-        ("Audit Log MCP", load_mcp_audit),
-    ):
-        b = Gtk.Button(label=lbl)
-        b.connect("clicked", fn)
-        fw_row.pack_start(b, False, False, 0)
-    tab6.pack_start(fw_row, False, False, 2)
-
-    srv_tv = Gtk.TextView(buffer=srv_log_buf)
-    srv_tv.set_editable(False)
-    srv_scroll = Gtk.ScrolledWindow()
-    srv_scroll.add(srv_tv)
-    tab6.pack_start(srv_scroll, True, True, 2)
-    tabs.append_page(tab6, Gtk.Label(label=TABS[5][1]))
+    p6.pack_start(card("Server: firewall, SSH keys, MCP audit", port_entry, hbox(
+        button("Open port", lambda: run_fw("allow")),
+        button("Close port", lambda: run_fw("deny")),
+        button("Show rules", lambda: run_fw("list")),
+        button("Add SSH key", add_key),
+        button("MCP audit log", load_audit),
+    ), srv_log), False, False, 0)
+    add_page(5, p6)
 
     # =========================================================================
-    # TAB 7: Cardinal SAO Live Log & One-Click Full-Spectrum Recovery
+    # 7: Cardinal SAO
     # =========================================================================
-    tab7 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=10)
-    cardinal_hdr = Gtk.Label(label="Cardinal SAO: Memeriksa...")
-    cardinal_hdr.set_xalign(0)
-    tab7.pack_start(cardinal_hdr, False, False, 0)
+    p7 = page()
+    cardinal_state = label("Contacting Cardinal...", "cl-big")
+    cardinal_counts = label("", "cl-sub")
+    events_store, _events_view, events_scroll = table(("Event", "Time", "Target", "Action"), 250, expand=3)
 
-    heal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    for label, payload in (
-        ("Heal Cache OS/App", {"cmd": "heal", "fault_type": "cache", "target": "core"}),
-        ("Verifikasi Core SHA-256", {"cmd": "verify_integrity"}),
-        ("Verify Packages (pacman -Qkk)", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
-        ("Recover Shell UI (Dock/HUD)", {"cmd": "heal", "fault_type": "ui", "target": "quickshell"}),
-    ):
-        b = Gtk.Button(label=label)
-        b.connect("clicked", lambda _w, p=payload, l=label: set_status(f"{l} -> {json.dumps(query_cardinal(p))[:120]}"))
-        heal_row.pack_start(b, True, True, 0)
-    tab7.pack_start(heal_row, False, False, 4)
+    def cardinal(title: str, payload: Dict[str, Any]) -> None:
+        set_status(f"Cardinal: {title}...")
+        in_thread(lambda: query_cardinal(payload),
+                  lambda resp: set_status(f"{title}: {describe_reply(resp)}"))
 
-    log_view = Gtk.TextView()
-    log_view.set_editable(False)
-    log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-    c_scroll = Gtk.ScrolledWindow()
-    c_scroll.add(log_view)
-    tab7.pack_start(c_scroll, True, True, 4)
-    tabs.append_page(tab7, Gtk.Label(label=TABS[6][1]))
+    p7.pack_start(card("Live state", cardinal_state, cardinal_counts, events_scroll), False, False, 0)
+    heal_grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+    heals = (
+        ("Repair desktop shell", {"cmd": "heal", "fault_type": "ui", "target": "quickshell"}),
+        ("Repair Wi-Fi driver", {"cmd": "heal", "fault_type": "driver", "target": "rtw88_8821ce"}),
+        ("Clear broken caches", {"cmd": "heal", "fault_type": "cache", "target": "core"}),
+        ("Verify core files", {"cmd": "verify_integrity"}),
+        ("Verify all packages", {"cmd": "heal", "fault_type": "package", "target": "verify"}),
+        ("Repair Proton prefix", {"cmd": "heal", "fault_type": "proton_prefix",
+                                  "target": str(Path.home() / ".local/share/closure/proton-prefixes/default")}),
+    )
+    for i, (title, payload) in enumerate(heals):
+        heal_grid.attach(button(title, lambda t=title, pl=payload: cardinal(t, pl)), i % 3, i // 3, 1, 1)
+    p7.pack_start(card("One-click repair", heal_grid), False, False, 0)
 
-    refresh_busy = {"active": False}
+    rollback_buf, rollback_log = console(70)
+
+    def roll_back() -> None:
+        md = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.WARNING,
+                               buttons=Gtk.ButtonsType.YES_NO, text="Roll back to before the last update?")
+        md.format_secondary_text("System files and installed programs go back to the previous snapshot. "
+                                 "Your files in /home are not touched. A restart is needed afterwards.")
+        answer = md.run()
+        md.destroy()
+        if answer == Gtk.ResponseType.YES:
+            run_logged(["pkexec", "/usr/local/bin/closure-rollback"], rollback_buf, "Rollback")
+
+    p7.pack_start(card("Update safety",
+                       label("A snapshot is taken before every update. If an update broke something, go back "
+                             "here, or pick a snapshot from the boot menu.", wrap=True),
+                       hbox(button("Roll back the last update", roll_back, "destructive-action"),
+                            button("Restart now", lambda: spawn(["systemctl", "reboot"]))),
+                       rollback_log), False, False, 0)
+    add_page(6, p7)
+
+    # ------------------------------------------------------------------ periodic refresh
+    busy = {"active": False, "proton": False, "cpu": None}
 
     def refresh_dashboard() -> bool:
-        """Collects dashboard telemetry on a background thread so GTK never stutters on Dual-Core hardware."""
-        if refresh_busy["active"]:
+        """Collect telemetry off the GTK thread; only the visible page is updated."""
+        if busy["active"]:
             return True
-        refresh_busy["active"] = True
+        busy["active"] = True
+        current = stack.get_visible_child_name()
 
         def _collect() -> None:
             try:
-                z_txt = read_zram_summary()
-                groups = read_group_stats()
-                p_txt: Optional[str] = None
-                try:
-                    probe_cmd = (
-                        ["closure-proton", "--probe"]
-                        if shutil.which("closure-proton")
-                        else [sys.executable, str(Path(__file__).resolve().parent / "closure_proton_runner.py"), "--probe"]
-                    )
-                    p_out = subprocess.check_output(probe_cmd, text=True, timeout=2)
-                    p_data = json.loads(p_out)
-                    p_txt = (
-                        f"Engine: {p_data.get('runtime_engine')} ({p_data.get('runtime_source')})\n"
-                        f"Native .exe (binfmt_misc): {p_data.get('binfmt_native_exe_enabled')} | "
-                        f"Sync: {p_data.get('sync_mode')} | Updater Independen: {p_data.get('decoupled_updater_available')}"
-                    )
-                except Exception:
-                    pass
-                st = query_cardinal({"cmd": "status"})
-
-                def _apply() -> bool:
-                    zram_lbl.set_text(z_txt)
-                    if groups:
-                        lines = [f"  • {k}: {v:.1f} MB" for k, v in groups.items()]
-                        group_lbl.set_text("RAM Usage per Application Group:\n" + "\n".join(lines))
-                    if p_txt:
-                        proton_info_lbl.set_text(p_txt)
-                    cnt = st.get("counters", {})
-                    cardinal_hdr.set_text(
-                        f"Status: {st.get('status')} | Gaming Freeze: {st.get('gaming_mode', False)} | "
-                        f"Total Heal: {cnt.get('total_recoveries', 0)} (Core:{cnt.get('core_recoveries', 0)} "
-                        f"UI:{cnt.get('ui_recoveries', 0)} App:{cnt.get('app_recoveries', 0)})"
-                    )
-                    events = st.get("recent_events", [])
-                    log_text = "\n".join(json.dumps(e) for e in reversed(events)) or "No anomalies yet — all subsystems nominal."
-                    log_view.get_buffer().set_text(log_text)
-                    return False
-
-                GLib.idle_add(_apply)
+                data: Dict[str, Any] = {}
+                if current == "monitor":
+                    data["sys"], busy["cpu"] = read_system_load(busy["cpu"])
+                    data["zram"] = read_zram_summary()
+                    data["groups"] = read_group_stats()
+                if current == "proton" and not busy["proton"]:
+                    data["proton"] = read_proton_summary()
+                    busy["proton"] = True  # the runtime only changes after an update
+                if current == "cardinal":
+                    data["cardinal"] = query_cardinal({"cmd": "status"})
+                GLib.idle_add(lambda: (_apply(data), False)[1])
             finally:
-                refresh_busy["active"] = False
+                busy["active"] = False
+
+        def _apply(data: Dict[str, Any]) -> None:
+            for key, (fraction, text) in data.get("sys", {}).items():
+                meters[key][0].set_fraction(min(1.0, max(0.0, fraction)))
+                meters[key][1].set_text(text)
+            if "zram" in data:
+                zram_lbl.set_text(data["zram"])
+            if data.get("groups"):
+                group_lbl.set_text("   ".join(f"{k}: {v:.0f} MB" for k, v in data["groups"].items()))
+            if data.get("proton"):
+                proton_info_lbl.set_text(data["proton"])
+            if "cardinal" in data:
+                st = data["cardinal"]
+                state = str(st.get("status", "OFFLINE"))
+                cardinal_state.set_text(f"Cardinal SAO: {state}")
+                ctx = cardinal_state.get_style_context()
+                for cls in ("cl-ok", "cl-warn", "cl-bad"):
+                    ctx.remove_class(cls)
+                ctx.add_class({"NOMINAL": "cl-ok", "OFFLINE": "cl-bad"}.get(state, "cl-warn"))
+                cnt = st.get("counters", {})
+                cardinal_counts.set_text(
+                    f"Repairs since boot: {cnt.get('total_recoveries', 0)}  (core {cnt.get('core_recoveries', 0)}, "
+                    f"shell {cnt.get('ui_recoveries', 0)}, apps {cnt.get('app_recoveries', 0)}). "
+                    f"Game freeze: {'on' if st.get('gaming_mode') else 'off'}.")
+                events_store.clear()
+                for event in reversed(st.get("recent_events", [])):
+                    events_store.append(list(describe_event(event)))
 
         threading.Thread(target=_collect, daemon=True).start()
         return True
 
+    stack.connect("notify::visible-child-name", lambda *_: refresh_dashboard())
     refresh_tasks()
     refresh_disks()
+    search()
     refresh_dashboard()
-    GLib.timeout_add(3500, refresh_dashboard)
-
-    tab_keys = [k for k, _ in TABS]
-    if initial_tab in tab_keys:
-        tabs.set_current_page(tab_keys.index(initial_tab))
+    GLib.timeout_add(2500, refresh_dashboard)
 
     win.show_all()
+    tab_keys = [k for k, _ in TABS]
+    if initial_tab in tab_keys:
+        stack.set_visible_child_name(initial_tab)
+    if initial_search:
+        stack.set_visible_child_name("packages")
+        search_entry.set_text(initial_search)
+        search()
     Gtk.main()
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Closure OS One-Stop Control Hub (7-Tab Arch Minimal GUI)")
+    parser = argparse.ArgumentParser(description="Closure OS Control Hub")
     parser.add_argument("--tab", choices=[k for k, _ in TABS], default="monitor", help="Open directly on a specific tab")
+    parser.add_argument("--search", default="", help="Open the app store searching for this name")
     parser.add_argument("--gaming-mode", choices=("on", "off"), default=None, help="Toggle Gaming Mode via Cardinal CLI")
     parser.add_argument("--list-tabs", action="store_true", help="Print available GUI tabs & catalog metadata as JSON")
     args = parser.parse_args()
@@ -957,7 +1131,7 @@ def main() -> int:
         print(json.dumps(resp, indent=2))
         return 0 if resp.get("ok", False) else 1
 
-    return launch_gui(initial_tab=args.tab)
+    return launch_gui(initial_tab=args.tab, initial_search=args.search)
 
 
 if __name__ == "__main__":

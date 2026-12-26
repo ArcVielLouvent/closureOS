@@ -88,7 +88,7 @@ def query_mcp_unix(payload: Dict[str, Any], timeout: float = 30.0) -> Dict[str, 
 
 def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     ply_dir = Path("/usr/share/plymouth/themes/prts-crimson")
-    stages = ["init-slash.png", "init-ticks.png", "emblem.png", "progress-fill.png", "reveal-spoke-0.png", "reveal-shard-0.png"]
+    stages = ["init-slash.png", "init-ticks.png", "emblem.png", "progress-fill.png", "blade-a-0.png", "blade-b-0.png"]
     missing = [s for s in stages if not (ply_dir / s).exists()]
     assert not missing, f"Missing Plymouth boot sprites: {missing}"
     assert (ply_dir / "prts-crimson.script").exists()
@@ -181,7 +181,6 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
             "labwc_running": "labwc" in names,
             "quickshell_running": bool(names & {"qs", "quickshell"}),
             "swaybg_running": "swaybg" in names,
-            "dunst_running": "dunst" in names,
         }
         if all(ui_procs.values()):
             break

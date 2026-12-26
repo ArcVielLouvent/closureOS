@@ -6,6 +6,8 @@ INTERVAL="${1:-2}"
 STATE_FILE="${CARDINAL_STATE_FILE:-/run/cardinal/state.json}"
 prev_total=0
 prev_idle=0
+tick=0
+ssid=""
 
 while :; do
     # --- CPU (delta /proc/stat)
@@ -77,7 +79,26 @@ while :; do
         cst="${1:-offline}"; gm="${2:-false}"; rec="${3:-0}"
     fi
 
-    printf '{"cpu":%s,"ram":%s,"net":"%s","sig":%s,"bat":%s,"bstate":"%s","vol":%s,"muted":%s,"bt":%s,"psi":%s,"zram":%s,"cardinal":"%s","gaming":%s,"rec":%s}\n' \
-        "$cpu" "$ram" "$net" "$sig" "$bat" "$bstate" "$vol" "$muted" "$bt" "$psi" "$zram" "$cst" "$gm" "$rec"
+    # --- Screen brightness (first backlight device), -1 when there is none
+    bright=-1
+    for d in /sys/class/backlight/*; do
+        [ -r "$d/max_brightness" ] || continue
+        m="$(cat "$d/max_brightness")"
+        [ "$m" -gt 0 ] && bright=$(( $(cat "$d/brightness") * 100 / m ))
+        break
+    done
+
+    # --- Wi-Fi network name; asked only every 5th cycle (nmcli is the costly call here)
+    if [ "$net" = "wifi" ]; then
+        if [ $((tick % 5)) -eq 0 ] && command -v nmcli >/dev/null 2>&1; then
+            ssid="$(nmcli -t -f NAME connection show --active 2>/dev/null | head -n 1 | tr -d '"\\')"
+        fi
+    else
+        ssid=""
+    fi
+    tick=$((tick + 1))
+
+    printf '{"ssid":"%s","bright":%s,"cpu":%s,"ram":%s,"net":"%s","sig":%s,"bat":%s,"bstate":"%s","vol":%s,"muted":%s,"bt":%s,"psi":%s,"zram":%s,"cardinal":"%s","gaming":%s,"rec":%s}\n' \
+        "$ssid" "$bright" "$cpu" "$ram" "$net" "$sig" "$bat" "$bstate" "$vol" "$muted" "$bt" "$psi" "$zram" "$cst" "$gm" "$rec"
     sleep "$INTERVAL"
 done

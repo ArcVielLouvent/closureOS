@@ -1,0 +1,67 @@
+#!/bin/sh
+# Closure OS — keeps the desktop shell (Quickshell) alive and stops a crash loop instead of spinning.
+# More than 3 crashes within 30 seconds: stop restarting, open a fallback terminal, tell Cardinal.
+CMD="${CLOSURE_SHELL_CMD:-qs -c prts}"
+MAX="${CLOSURE_GUARD_MAX:-3}"
+WINDOW="${CLOSURE_GUARD_WINDOW:-30}"
+RUN="${XDG_RUNTIME_DIR:-/tmp}/closure"
+FLAG="$RUN/shell-restart"
+mkdir -p "$RUN"
+
+# one guard per session
+exec 9>"$RUN/shell-guard.lock"
+flock -n 9 || exit 0
+
+report() {
+    python3 -c '
+import json, socket
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(3)
+s.connect("/run/cardinal/cardinal.sock")
+s.sendall((json.dumps({"cmd": "report", "kind": "UPDATE_REGRESSION", "target": "quickshell"}) + "\n").encode())
+s.recv(4096)
+' 2>/dev/null
+}
+
+stamps=""
+while :; do
+    # fd 9 is closed for the shell so that apps launched from it never hold the lock
+    # glibc keeps freed per-thread arenas: without these two the shell grows by hundreds of MB as
+    # menus open and close (measured after 150 menu toggles: 760 MB without, 340 MB with)
+    env MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 $CMD 9>&-
+    rc=$?
+    if [ -e "$FLAG" ]; then # Cardinal or the user asked for a restart
+        rm -f "$FLAG"
+        continue
+    fi
+    [ "$rc" -eq 0 ] && exit 0
+    # the session is ending: the compositor is already gone
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && [ ! -S "${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}" ]; then
+        exit 0
+    fi
+
+    now=$(date +%s)
+    kept=""
+    count=0
+    for stamp in $stamps $now; do
+        if [ $((now - stamp)) -lt "$WINDOW" ]; then
+            kept="$kept $stamp"
+            count=$((count + 1))
+        fi
+    done
+    stamps="$kept"
+
+    if [ "$count" -gt "$MAX" ]; then
+        # the shell owned notifications: hand them to dunst so this warning is visible
+        if command -v dunst >/dev/null 2>&1; then
+            dunst -config /etc/closure-os/dunst/dunstrc 9>&- >/dev/null 2>&1 &
+            sleep 1
+        fi
+        notify-send -u critical -a "Cardinal SAO" "Closure shell stopped" \
+            "It crashed $count times in ${WINDOW}s. A terminal is open. If this started after an update, roll back from Control Hub > Cardinal SAO."
+        report
+        alacritty 9>&- >/dev/null 2>&1 &
+        exit 1
+    fi
+    sleep 1
+done

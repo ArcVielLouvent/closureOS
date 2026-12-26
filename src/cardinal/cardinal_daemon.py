@@ -14,13 +14,18 @@ Provides full-spectrum autonomous self-healing across the ENTIRE OS:
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
+import shutil
+import subprocess
 import signal
 import sys
 import time
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Set, Tuple
 
+from . import update_check
 from .config import (
     APP_LAYER_SELF_HEALING,
     CardinalConfig,
@@ -32,8 +37,19 @@ from .config import (
 )
 from .containment_controller import ContainmentController
 from .integrity_checker import IntegrityChecker
-from .recovery_dispatcher import RecoveryDispatcher
+from .recovery_dispatcher import DRIVER_TARGET_RE, RecoveryDispatcher
 from .state_observer import AnomalyEvent, StateObserver
+
+
+# Things a user-session supervisor may report; anything else is rejected.
+REPORT_KINDS = frozenset({"UPDATE_REGRESSION"})
+
+# Automatic repair budget per fault and target; manual repairs from the Control Hub are never limited.
+REPAIR_ATTEMPTS = 3
+REPAIR_WINDOW_SEC = 600.0
+REPAIR_COOLDOWN_SEC = 20.0
+FAULT_OF = {"CORE_OS": "unit", "SERVER_SERVICE": "unit", "DRIVER": "driver", "DESKTOP_UI": "ui",
+            "PROTON_APP": "proton_prefix", "LINUX_APP": "app"}
 
 
 class CardinalDaemon:
@@ -48,6 +64,45 @@ class CardinalDaemon:
         self.status: str = "NOMINAL"
         self.recent_events: List[Dict[str, Any]] = []
         self._running = True
+        # Reasons that keep the system DEGRADED until it is verified healthy again.
+        self.update_problems: List[str] = []
+        self.integrity_checked = 0
+        self.system_root = Path("/")
+        self.system_run = subprocess.run
+        self.clock = time.monotonic
+        self._attempts: Dict[Tuple[str, str], List[float]] = {}
+        self.gave_up: Dict[Tuple[str, str], str] = {}
+
+    def may_repair(self, fault: str, target: str) -> bool:
+        """True if an automatic repair is due; records it. Gives up (once) when the budget is spent."""
+        key = (fault, target)
+        now = self.clock()
+        recent = [t for t in self._attempts.get(key, []) if now - t < REPAIR_WINDOW_SEC]
+        self._attempts[key] = recent
+        if key in self.gave_up:
+            if recent:
+                return False
+            del self.gave_up[key]  # a whole quiet window has passed, try again
+        if recent and now - recent[-1] < REPAIR_COOLDOWN_SEC:
+            return False
+        if len(recent) >= REPAIR_ATTEMPTS:
+            name = target.rsplit("/", 1)[-1]
+            self.gave_up[key] = name
+            self._record_event({"kind": "GAVE_UP", "target": name})
+            self.recovery._audit({"event": "repair_gave_up", "fault_type": fault, "target": target})
+            self._persist_state()
+            return False
+        recent.append(now)
+        return True
+
+    def forget_recovered(self, failing: Set[str]) -> None:
+        """Units that are healthy again get a fresh budget."""
+        cleared = [k for k in self.gave_up if k[0] == "unit" and k[1] not in failing]
+        for key in cleared:
+            del self.gave_up[key]
+            self._attempts.pop(key, None)
+        if cleared and not self.gave_up and self.status == "DEGRADED":
+            self.status = "NOMINAL"
 
     def _record_event(self, payload: Dict[str, Any]) -> None:
         self.recent_events.append({"ts": round(time.time(), 2), **payload})
@@ -58,7 +113,12 @@ class CardinalDaemon:
         psi = self.observer.read_psi()
         return {
             "service": "cardinal-sao",
-            "status": self.status,
+            "status": "DEGRADED" if self.update_problems or self.gave_up else self.status,
+            "gave_up": sorted(self.gave_up.values()),
+            "update_problems": list(self.update_problems),
+            "update_pending": self.cfg.update_marker.exists(),
+            "monitored": len(self.cfg.core_units) + len(self.cfg.server_units) + len(self.cfg.desktop_ui_components),
+            "integrity_checked": self.integrity_checked,
             "gaming_mode": self.containment.gaming_mode,
             "uptime_sec": round(time.time() - self.started_at, 1),
             "policy": {
@@ -103,6 +163,9 @@ class CardinalDaemon:
             pass
 
     async def _handle_event(self, ev: AnomalyEvent) -> None:
+        fault = FAULT_OF.get(ev.classification)
+        if fault is None or not self.may_repair(fault, ev.target):
+            return
         self._record_event(ev.to_dict())
         if ev.classification in ("CORE_OS", "SERVER_SERVICE"):
             self.status = "RECOVERING_SYSTEM"
@@ -162,7 +225,9 @@ class CardinalDaemon:
                 action = self.containment.apply_psi_containment(psi.mem_some_avg10, is_proton_event=False)
                 self._record_event({"containment": action.action, "mem_psi": psi.mem_some_avg10})
 
-            for anomaly in self.observer.check_monitored_units():
+            anomalies = self.observer.check_monitored_units()
+            self.forget_recovered({a.target for a in anomalies})
+            for anomaly in anomalies:
                 await self.event_queue.put(anomaly)
 
             self._persist_state()
@@ -171,8 +236,11 @@ class CardinalDaemon:
     async def _integrity_loop(self) -> None:
         while self._running:
             report = self.integrity.verify()
+            self.integrity_checked = report.checked
             if not report.healthy:
                 for path in report.corrupted + report.missing:
+                    if not self.may_repair("file", path):
+                        continue
                     res = await self.recovery.dispatch_recovery("file", path)
                     self._record_event({"integrity_heal": path, "succeeded": res.succeeded})
             await asyncio.sleep(self.cfg.integrity_interval_sec)
@@ -181,6 +249,36 @@ class CardinalDaemon:
         while self._running:
             ev = await self.event_queue.get()
             await self._handle_event(ev)
+
+    def _accept_report(self, kind: str, target: str) -> Dict[str, Any]:
+        """A supervisor (e.g. closure-shell-guard) tells Cardinal something it cannot heal by restarting."""
+        if kind not in REPORT_KINDS or not DRIVER_TARGET_RE.match(target):
+            return {"error": "Unknown report"}
+        self.status = "DEGRADED"
+        self.update_problems.append(f"{target} keeps crashing")
+        self._record_event({"kind": kind, "target": target, "action": "crash loop stopped"})
+        self.recovery._audit({"event": "report", "kind": kind, "target": target})
+        self._persist_state()
+        return {"ok": True, "status": self.status}
+
+    async def post_update_check(self) -> None:
+        """After the first reboot that follows an upgrade, verify that nothing was lost."""
+        marker = update_check.read_marker(self.cfg.update_marker)
+        if marker is None or marker.get("boot_id") == update_check.boot_id(self.system_root):
+            return
+        await asyncio.sleep(self.cfg.update_check_delay_sec)
+        after = update_check.snapshot(self.system_root, self.system_run)
+        problems = update_check.evaluate(marker["before"], after)
+        if problems:
+            self.update_problems += problems
+        else:
+            try:
+                self.cfg.update_marker.unlink()
+            except OSError:
+                pass
+        self._record_event({"kind": "UPDATE_CHECK", "healthy": not problems, "target": "; ".join(problems)})
+        self.recovery._audit({"event": "update_check", "healthy": not problems, "problems": problems})
+        self._persist_state()
 
     async def _handle_ipc_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -204,6 +302,8 @@ class CardinalDaemon:
             elif cmd == "verify_integrity":
                 rep = self.integrity.verify()
                 resp = {"healthy": rep.healthy, "checked": rep.checked, "corrupted": rep.corrupted, "missing": rep.missing}
+            elif cmd == "report":
+                resp = self._accept_report(str(req.get("kind", "")), str(req.get("target", "")))
             elif cmd == "gaming_mode":
                 resp = self.containment.set_gaming_mode(bool(req.get("enabled", True)))
                 self._record_event({"gaming_mode": resp.get("gaming_mode")})
@@ -232,7 +332,12 @@ class CardinalDaemon:
             self.cfg.socket_path.unlink()
 
         server = await asyncio.start_unix_server(self._handle_ipc_client, path=str(self.cfg.socket_path))
-        os.chmod(self.cfg.socket_path, 0o666)
+        # Commands run as root: only administrators (wheel) may connect.
+        os.chmod(self.cfg.socket_path, 0o660)
+        try:
+            shutil.chown(self.cfg.socket_path, group="wheel")
+        except (LookupError, PermissionError):
+            pass
         self._persist_state()
 
         tasks = [
@@ -240,6 +345,7 @@ class CardinalDaemon:
             asyncio.create_task(self._psi_and_unit_loop()),
             asyncio.create_task(self._integrity_loop()),
             asyncio.create_task(self._consumer_loop()),
+            asyncio.create_task(self.post_update_check()),
         ]
         try:
             async with server:
@@ -250,6 +356,8 @@ class CardinalDaemon:
             self._running = False
             for t in tasks:
                 t.cancel()
+            # let the journal reader terminate its subprocess while the loop is still open
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def main() -> int:
@@ -257,9 +365,10 @@ def main() -> int:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
+    main_task = loop.create_task(daemon.run())
+
     def _stop(*_: Any) -> None:
-        for task in asyncio.all_tasks(loop):
-            task.cancel()
+        main_task.cancel()  # run() then cancels its own workers in order
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -268,10 +377,13 @@ def main() -> int:
             pass
 
     try:
-        loop.run_until_complete(daemon.run())
+        loop.run_until_complete(main_task)
     except asyncio.CancelledError:
         pass
     finally:
+        loop.run_until_complete(loop.shutdown_asyncgens())
+        gc.collect()  # close subprocess transports while the loop can still service them
+        loop.run_until_complete(asyncio.sleep(0.05))
         loop.close()
     return 0
 
