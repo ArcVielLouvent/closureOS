@@ -1,0 +1,5 @@
+3b-stability
+result: failure
+commit: 48b2dfc17a5708921b1aaf88da5ff779c02281c9
+finished: 2026-12-26T22:05:45Z
+attempt: 1

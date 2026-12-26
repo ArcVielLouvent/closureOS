@@ -1,0 +1,23 @@
+[
+  {
+    "scenario": "install",
+    "name": "USB SSD visible to the live system",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# sda\n\n"
+  },
+  {
+    "scenario": "install",
+    "name": "installer finishes (started from a BIOS session)",
+    "ok": false,
+    "gating": true,
+    "detail": "SH, mkinitcpio, PRTS-Crimson GRUB theme)...\nCould not reach the Closure OS release (HTTP Error 404: Not Found).\nThe tested Arch snapshot stays where it is; nothing is pulled ahead of testing.\n:: Proceed with installation? [Y/n] Generating locales...\n  en_US.UTF-8... done\nGeneration complete.\nCreated symlink '/etc/systemd/system/timers.target.wants/snapper-cleanup.timer' \u2192 '/usr/lib/systemd/system/snapper-cleanup.timer'.\nCreated symlink '/etc/systemd/system/multi-user.target.wants/grub-btrfsd.service' \u2192 '/usr/lib/systemd/system/grub-btrfsd.service'.\n/bin/bash: line 78: core: command not found\n\n"
+  },
+  {
+    "scenario": "install",
+    "name": "installation",
+    "ok": false,
+    "gating": true,
+    "detail": "installation failed\nTraceback (most recent call last):\n  File \"/home/runner/work/closureOS/closureOS/tests/stability/qemu_stability.py\", line 462, in main\n    base = install(Path(args.iso).resolve(), work, art)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/closureOS/closureOS/tests/stability/qemu_stability.py\", line 258, in install\n    raise RuntimeError(\"installation failed\")\nRuntimeError: installation failed\n"
+  }
+]

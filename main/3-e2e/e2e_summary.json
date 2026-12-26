@@ -1,0 +1,22 @@
+{
+  "iso": "closure-os-1.0.0-48b2dfc-x86_64.iso",
+  "kvm_accelerated": true,
+  "clean_shutdown_ok": true,
+  "qemu_exit_code": 0,
+  "guest_e2e_rc": 0,
+  "guest_suite_passed": true,
+  "screenshots": [
+    "01_boot_plymouth.png",
+    "01_boot_sheet.png",
+    "02_desktop_ready.png",
+    "03_e2e_active.png",
+    "04_post_stress.png",
+    "05_shutdown.png"
+  ],
+  "boot_splash": {
+    "ticks": 60,
+    "distinct_frames": 9,
+    "splash_frames": 4,
+    "splash_seen": true
+  }
+}

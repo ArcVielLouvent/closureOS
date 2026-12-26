@@ -1,0 +1,17 @@
+dist:
+total 2275764
+-rw-r--r-- 1 runner runner 2330361856 Dec 26 21:57 closure-os-1.0.0-48b2dfc-x86_64.iso
+-rw-r--r-- 1 runner runner        102 Dec 26 21:57 closure-os-1.0.0-48b2dfc-x86_64.iso.sha256
+drwxr-xr-x 2 runner runner       4096 Dec 26 21:42 repo
+-rw-r--r-- 1 runner runner       4613 Dec 26 21:57 size-report.txt
+
+dist/repo:
+total 7692
+-rw-r--r-- 1 runner runner   99117 Dec 26 21:42 closure-os-core-20261226.2142-1-any.pkg.tar.zst
+-rw-r--r-- 1 runner runner    3211 Dec 26 21:42 closure-os-mirrorlist-20261226.2142-1-any.pkg.tar.zst
+-rw-r--r-- 1 runner runner   38800 Dec 26 21:42 closure-os-shell-20261226.2142-1-any.pkg.tar.zst
+-rw-r--r-- 1 runner runner 7709741 Dec 26 21:42 closure-os-themes-20261226.2142-1-any.pkg.tar.zst
+-rw-r--r-- 1 runner runner     900 Dec 26 21:42 closure-os.db
+-rw-r--r-- 1 runner runner     900 Dec 26 21:42 closure-os.db.tar.gz
+-rw-r--r-- 1 runner runner    3335 Dec 26 21:42 closure-os.files
+-rw-r--r-- 1 runner runner    3335 Dec 26 21:42 closure-os.files.tar.gz

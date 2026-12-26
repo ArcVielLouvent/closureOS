@@ -1,0 +1,22 @@
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+[PASS] daemon survives 531223 malformed requests 
+daemon memory 23.2 -> 23.9 MB, open descriptors 9
+[PASS] 2000 parallel requests, no deadlock 0.3s
+[PASS] 2000 parallel requests, no errors 0 errors: []
+[PASS] Cardinal alive afterwards 
+
+ALL LOCAL STABILITY TESTS PASSED

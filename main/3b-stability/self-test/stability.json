@@ -1,0 +1,30 @@
+[
+  {
+    "scenario": "uefi-usb",
+    "name": "QEMU accepts this machine",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "QEMU accepts this machine",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "QEMU accepts this machine",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "QEMU accepts this machine",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  }
+]

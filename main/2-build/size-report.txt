@@ -1,0 +1,106 @@
+== ISO boot files and system image
+/tmp/closure-archiso-work/mkarchiso/iso/arch/boot/x86_64/:
+total 198980
+-rw-r--r-- 1 root root  61690395 Dec 26 21:45 initramfs-linux-lts.img
+-rw-r--r-- 1 root root 106718724 Dec 26 21:45 initramfs-linux-zen.img
+-rw-r--r-- 1 root root  16564736 Dec 26 21:45 vmlinuz-linux-lts
+-rw-r--r-- 1 root root  18768384 Dec 26 21:45 vmlinuz-linux-zen
+
+/tmp/closure-archiso-work/mkarchiso/iso/arch/x86_64/:
+total 2033920
+-rw-r--r-- 1 root root 2082725888 Dec 26 21:57 airootfs.sfs
+-rw-r--r-- 1 root root        143 Dec 26 21:57 airootfs.sha512
+== Largest directories in the system image (MB)
+6072	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr
+4607	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib
+826	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code
+517	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware
+490	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine
+469	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share
+460	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib32
+421	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/extensions
+375	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/chromium
+363	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules
+335	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/electron42
+309	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firefox
+282	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/bin
+256	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include
+230	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/i386-windows
+220	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/x86_64-windows
+190	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/intel
+187	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/node_modules.asar.unpacked
+182	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules/7.3.9-zen1-1-zen
+181	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules/6.18.70-1-lts
+119	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/python3.14
+106	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/nvidia
+80	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/gir-1.0
+76	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/man
+70	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/wine
+66	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/out
+65	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/wine/windows
+55	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/qt6
+54	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firefox/browser
+47	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/python3.14/site-packages
+47	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/electron42/locales
+46	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/man/man3
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/wine
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/x86_64-unix
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/dri
+40	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/wine/nls
+38	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/mediatek
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/perl5/5.44
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/perl5
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/qt6
+== Largest packages (installed MB)
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+1218.0 pipewire-alsa
+770.8 code
+725.0 fuse-common
+653.0 ntsync-autoload
+592.9 wine
+446.8 chromium
+334.0 electron42
+308.1 firefox
+169.7 lib32-llvm-libs
+157.5 linux-zen
+156.2 linux-lts
+150.4 linux-firmware-intel
+147.6 llvm-libs
+136.2 qt6-declarative
+104.0 linux-firmware-nvidia
+74.0 python
+72.3 perl
+67.7 qt6-base
+55.6 linux-firmware-atheros
+55.1 sof-firmware
+55.1 lib32-mesa
+54.6 mesa
+54.1 gtk4
+53.2 gtk3
+51.1 boost-libs
+50.7 glibc
+50.2 ffmpeg
+45.0 lib32-gcc-libs
+43.8 vulkan-intel
+43.8 binutils
+43.3 lib32-vulkan-intel
+43.2 icu
+43.2 grub
+41.5 intel-media-driver
+41.0 systemd
+38.4 glib2
+37.6 lib32-icu
+37.0 linux-firmware-mediatek
+34.3 intel-ucode
+30.0 default-cursors
+29.5 linux-firmware-amdgpu
+26.5 imath
+22.3 iso-codes
+21.9 x265
+21.5 linux-firmware-other
+20.8 gettext
+20.0 util-linux
+19.1 glycin
+19.0 stress-ng
+19.0 lib32-glibc

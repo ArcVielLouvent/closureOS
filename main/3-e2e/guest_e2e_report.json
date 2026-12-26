@@ -1,0 +1,526 @@
+{
+  "os": "Closure OS 1.0 (PRTS-Crimson // Arch Linux Minimal)",
+  "started_at": 1798322442.1324894,
+  "passed": true,
+  "results": {
+    "01_boot_and_plymouth_6_stages": {
+      "status": "PASS",
+      "duration_s": 1.4,
+      "resources_before": {
+        "ts": 1798322442.13,
+        "ram_used_mb": 582.4,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 19.68,
+        "load1": 0.89,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "resources_after": {
+        "ts": 1798322443.53,
+        "ram_used_mb": 609.0,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 20.58,
+        "load1": 0.89,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "detail": {
+        "stages_verified": 6,
+        "initramfs_checked": [
+          "initramfs-linux-lts.img",
+          "initramfs-linux-zen.img"
+        ],
+        "arch_base": true,
+        "cgroup_v2": true,
+        "kernel": "7.3.9-zen1-1-zen"
+      },
+      "error": null
+    },
+    "02_stage7_authentication": {
+      "status": "PASS",
+      "duration_s": 2.54,
+      "resources_before": {
+        "ts": 1798322443.53,
+        "ram_used_mb": 609.0,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 20.58,
+        "load1": 0.89,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "resources_after": {
+        "ts": 1798322446.07,
+        "ram_used_mb": 621.4,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 21.0,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "detail": {
+        "valid_auth_passed": true,
+        "invalid_auth_rejected": true,
+        "sddm_greeter_visible": true
+      },
+      "error": null
+    },
+    "03_desktop_ui_and_zero_terminal_guis": {
+      "status": "PASS",
+      "duration_s": 2.58,
+      "resources_before": {
+        "ts": 1798322446.07,
+        "ram_used_mb": 621.4,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 21.0,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "resources_after": {
+        "ts": 1798322448.66,
+        "ram_used_mb": 686.4,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 23.19,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "detail": {
+        "logos_verified": 3,
+        "characters_verified": 3,
+        "control_hub_tabs": 7,
+        "gui_tools": {
+          "pkexec": true,
+          "nm-connection-editor": true,
+          "blueman-manager": true,
+          "pavucontrol": true,
+          "wlr-randr": true,
+          "brightnessctl": true,
+          "udisksctl": true
+        },
+        "ui_processes": {
+          "labwc_running": true,
+          "quickshell_running": true,
+          "swaybg_running": true
+        }
+      },
+      "error": null
+    },
+    "04_linux_apps_and_9_profile_browser_policy": {
+      "status": "PASS",
+      "duration_s": 0.44,
+      "resources_before": {
+        "ts": 1798322448.66,
+        "ram_used_mb": 685.1,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 23.15,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "resources_after": {
+        "ts": 1798322449.1,
+        "ram_used_mb": 700.1,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 23.66,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "detail": {
+        "file_io_ok": true,
+        "browser_memory_saver_policy": true,
+        "available_apps": {
+          "alacritty": true,
+          "chromium": true,
+          "firefox": true,
+          "pcmanfm": true,
+          "dunst": true,
+          "labwc": true,
+          "qs": true,
+          "python3": true
+        }
+      },
+      "error": null
+    },
+    "05_integrated_proton_and_decoupled_updater": {
+      "status": "PASS",
+      "duration_s": 26.29,
+      "resources_before": {
+        "ts": 1798322449.1,
+        "ram_used_mb": 700.1,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 23.66,
+        "load1": 0.82,
+        "disk_used_gb": 0.01,
+        "disk_avail_gb": 1.44,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=3627"
+      },
+      "resources_after": {
+        "ts": 1798322475.38,
+        "ram_used_mb": 1376.1,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 46.5,
+        "load1": 1.91,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=73889"
+      },
+      "detail": {
+        "capabilities": {
+          "integrated_os_subsystem": true,
+          "decoupled_updater_available": true,
+          "binfmt_native_exe_enabled": true,
+          "runtime_engine": "proton-integrated-wow64",
+          "runtime_source": "os_builtin_wow64",
+          "proton_preferred": true,
+          "binary": "/usr/bin/wine",
+          "version": "wine-11.23",
+          "ntsync_device": true,
+          "sync_mode": "PROTON_NTSYNC",
+          "dxvk_available": true,
+          "vkd3d_proton_available": true,
+          "prefix_root": "/home/closure/.local/share/closure/proton-prefixes",
+          "cardinal_self_healing_enabled": true,
+          "isolation_slice": "closure-proton.slice"
+        },
+        "decoupled_updater_status": {
+          "active_version": "builtin",
+          "binfmt": true
+        },
+        "windows_cmd_stdout": "CLOSURE_PROTON_APP_OK",
+        "isolated_prefix": "/home/closure/.local/share/closure/proton-prefixes/e2e-proton-app/pfx"
+      },
+      "error": null
+    },
+    "06_hardware_wifi_camera_audio_bt_power": {
+      "status": "PASS",
+      "duration_s": 2.56,
+      "resources_before": {
+        "ts": 1798322475.38,
+        "ram_used_mb": 1376.1,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 46.5,
+        "load1": 1.91,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=73889"
+      },
+      "resources_after": {
+        "ts": 1798322477.94,
+        "ram_used_mb": 1381.2,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 46.67,
+        "load1": 1.91,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=73889"
+      },
+      "detail": {
+        "wifi": {
+          "nm_active": true,
+          "hwsim_wlan_detected": true,
+          "devices": [
+            "ens4:ethernet:connected",
+            "lo:loopback:connected (externally)",
+            "wlan0:wifi:unavailable",
+            "wlan1:wifi:unavailable",
+            "hwsim0:unknown:unmanaged"
+          ]
+        },
+        "camera": {
+          "v4l2_ctl_installed": true,
+          "video_devices": [
+            "/dev/video0",
+            "/dev/video1",
+            "/dev/video2",
+            "/dev/video3"
+          ],
+          "v4l_output": "vivid (platform:vivid-000):\n\t/dev/video0\n\t/dev/video1\n\t/dev/video2\n\t/dev/video3\n\t/dev/radio0\n\t/dev/radio1\n\t/dev/vbi0\n\t/dev/vbi1\n\t/dev/swradio0\n\t/dev/v4l-touch0\n\t/dev/media0"
+        },
+        "audio_speaker_mic": {
+          "pipewire_48k_configured": true,
+          "pipewire_global_user_enabled": true,
+          "playback_cards_detected": true,
+          "capture_cards_detected": true,
+          "wav_generated": true
+        },
+        "bluetooth": {
+          "bluez_service_state": "inactive",
+          "vhci_available": true,
+          "a2dp_ldac_hfp_configured": true
+        },
+        "power_tlp": {
+          "tlp_ac_rc": 0,
+          "tlp_bat_rc": 0,
+          "tlp_enabled": true
+        }
+      },
+      "error": null
+    },
+    "07_cardinal_full_spectrum_heal_and_gaming_freeze": {
+      "status": "PASS",
+      "duration_s": 15.74,
+      "resources_before": {
+        "ts": 1798322477.94,
+        "ram_used_mb": 1381.2,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 46.67,
+        "load1": 1.91,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=0.00 avg60=0.00 avg300=0.00 total=73889"
+      },
+      "resources_after": {
+        "ts": 1798322493.68,
+        "ram_used_mb": 1444.3,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 48.8,
+        "load1": 1.77,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=1.87 avg60=0.51 avg300=0.11 total=473828"
+      },
+      "detail": {
+        "core_self_healing_verified": true,
+        "package_pacman_self_healing_verified": true,
+        "driver_self_healing_verified": true,
+        "proton_prefix_self_healing_verified": true,
+        "desktop_ui_self_healing_verified": true,
+        "gaming_mode_cgroup_freeze_verified": true,
+        "unsaved_data_whitelist_verified": true
+      },
+      "error": null
+    },
+    "08_full_system_stress_test": {
+      "status": "PASS",
+      "duration_s": 44.09,
+      "resources_before": {
+        "ts": 1798322493.69,
+        "ram_used_mb": 1444.3,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 48.8,
+        "load1": 1.77,
+        "disk_used_gb": 0.38,
+        "disk_avail_gb": 1.07,
+        "psi_memory": "some avg10=1.87 avg60=0.51 avg300=0.11 total=473828"
+      },
+      "resources_after": {
+        "ts": 1798322537.78,
+        "ram_used_mb": 1827.2,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 61.74,
+        "load1": 2.83,
+        "disk_used_gb": 0.75,
+        "disk_avail_gb": 0.7,
+        "psi_memory": "some avg10=2.80 avg60=1.07 avg300=0.28 total=1161350"
+      },
+      "detail": {
+        "before": {
+          "ts": 1798322493.69,
+          "ram_used_mb": 1444.3,
+          "ram_total_mb": 2959.4,
+          "ram_pct": 48.8,
+          "load1": 1.77,
+          "disk_used_gb": 0.38,
+          "disk_avail_gb": 1.07,
+          "psi_memory": "some avg10=1.87 avg60=0.51 avg300=0.11 total=473828"
+        },
+        "peak_ram_pct": 56.27,
+        "peak_load1": 3.4,
+        "after": {
+          "ts": 1798322537.78,
+          "ram_used_mb": 1827.2,
+          "ram_total_mb": 2959.4,
+          "ram_pct": 61.74,
+          "load1": 2.83,
+          "disk_used_gb": 0.75,
+          "disk_avail_gb": 0.7,
+          "psi_memory": "some avg10=2.80 avg60=1.07 avg300=0.28 total=1161350"
+        },
+        "stress_ng_rc": 0,
+        "proton_under_stress_ok": true,
+        "cardinal_survived_stress": "NOMINAL",
+        "samples": [
+          {
+            "ts": 1798322495.73,
+            "ram_used_mb": 1494.2,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 50.49,
+            "load1": 2.35,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=1.53 avg60=0.49 avg300=0.11 total=492816",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322497.73,
+            "ram_used_mb": 1546.4,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 52.25,
+            "load1": 2.35,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=1.25 avg60=0.47 avg300=0.11 total=492816",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322499.73,
+            "ram_used_mb": 1530.6,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 51.72,
+            "load1": 2.35,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=1.02 avg60=0.46 avg300=0.11 total=493266",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322501.74,
+            "ram_used_mb": 1568.3,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 52.99,
+            "load1": 2.65,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=0.84 avg60=0.44 avg300=0.11 total=495330",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322503.74,
+            "ram_used_mb": 1563.0,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 52.81,
+            "load1": 2.65,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=0.68 avg60=0.43 avg300=0.10 total=495330",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322505.74,
+            "ram_used_mb": 1581.2,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 53.43,
+            "load1": 2.99,
+            "disk_used_gb": 0.38,
+            "disk_avail_gb": 1.07,
+            "psi_memory": "some avg10=0.56 avg60=0.41 avg300=0.10 total=497171",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322507.75,
+            "ram_used_mb": 1624.8,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 54.9,
+            "load1": 2.99,
+            "disk_used_gb": 0.4,
+            "disk_avail_gb": 1.05,
+            "psi_memory": "some avg10=0.46 avg60=0.40 avg300=0.10 total=497654",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322509.75,
+            "ram_used_mb": 1665.3,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 56.27,
+            "load1": 2.99,
+            "disk_used_gb": 0.43,
+            "disk_avail_gb": 1.02,
+            "psi_memory": "some avg10=0.37 avg60=0.39 avg300=0.10 total=508427",
+            "cardinal_status": "NOMINAL"
+          },
+          {
+            "ts": 1798322511.75,
+            "ram_used_mb": 1656.5,
+            "ram_total_mb": 2959.4,
+            "ram_pct": 55.97,
+            "load1": 3.4,
+            "disk_used_gb": 0.45,
+            "disk_avail_gb": 1.0,
+            "psi_memory": "some avg10=0.30 avg60=0.37 avg300=0.10 total=512263",
+            "cardinal_status": "NOMINAL"
+          }
+        ]
+      },
+      "error": null
+    },
+    "09_mcp_tool_calling_and_guardrails": {
+      "status": "PASS",
+      "duration_s": 1.75,
+      "resources_before": {
+        "ts": 1798322537.78,
+        "ram_used_mb": 1827.2,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 61.74,
+        "load1": 2.83,
+        "disk_used_gb": 0.75,
+        "disk_avail_gb": 0.7,
+        "psi_memory": "some avg10=2.80 avg60=1.07 avg300=0.28 total=1161350"
+      },
+      "resources_after": {
+        "ts": 1798322539.53,
+        "ram_used_mb": 1820.0,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 61.5,
+        "load1": 2.83,
+        "disk_used_gb": 0.75,
+        "disk_avail_gb": 0.7,
+        "psi_memory": "some avg10=2.29 avg60=1.03 avg300=0.27 total=1161470"
+      },
+      "detail": {
+        "daemon_active": true,
+        "tool_count": 15,
+        "proton_decoupled_status_ok": true,
+        "driver_heal_ok": true,
+        "shell_injection_blocked": true,
+        "unsaved_editor_protected": true
+      },
+      "error": null
+    },
+    "10_server_os_mode_bbr_ssh_nftables": {
+      "status": "PASS",
+      "duration_s": 6.72,
+      "resources_before": {
+        "ts": 1798322539.54,
+        "ram_used_mb": 1820.0,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 61.5,
+        "load1": 2.83,
+        "disk_used_gb": 0.75,
+        "disk_avail_gb": 0.7,
+        "psi_memory": "some avg10=2.29 avg60=1.03 avg300=0.27 total=1161470"
+      },
+      "resources_after": {
+        "ts": 1798322546.26,
+        "ram_used_mb": 1363.9,
+        "ram_total_mb": 2959.4,
+        "ram_pct": 46.09,
+        "load1": 2.69,
+        "disk_used_gb": 0.75,
+        "disk_avail_gb": 0.7,
+        "psi_memory": "some avg10=1.03 avg60=0.90 avg300=0.27 total=1172221"
+      },
+      "detail": {
+        "ram_desktop_mb": 1820.0,
+        "ram_server_headless_mb": 1364.9,
+        "tcp_congestion_control": "bbr",
+        "vm_swappiness": "10",
+        "sshd_active": true,
+        "nftables_table_active": true,
+        "mcp_port_7878_refused_by_firewall_helper": true,
+        "roundtrip_desktop_restored": true
+      },
+      "error": null
+    }
+  },
+  "finished_at": 1798322546.2579124
+}

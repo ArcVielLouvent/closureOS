@@ -1,0 +1,14 @@
+[PASS] install: USB SSD visible to the live system
+[FAIL] install: installer finishes (started from a BIOS session) ::  symlink '/etc/systemd/system/timers.target.wants/snapper-cleanup.timer' → '/usr/lib/systemd/system/snapper-cleanup.timer'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/grub-btrfsd.service' → '/usr/lib/systemd/system/grub-btrfsd.service'.
+/bin/bash: line 78: core: command not found
+
+
+[FAIL] install: installation :: main
+    base = install(Path(args.iso).resolve(), work, art)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/closureOS/closureOS/tests/stability/qemu_stability.py", line 258, in install
+    raise RuntimeError("installation failed")
+RuntimeError: installation failed
+
+=== 1 passed, 2 failed, 0 observed only ===
