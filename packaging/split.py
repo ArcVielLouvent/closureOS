@@ -57,8 +57,11 @@ def main() -> int:
     server = f"https://archive.archlinux.org/repos/{pinned}" if pinned else "https://geo.mirror.pkgbuild.com"
     mirrorlist = out / "mirrorlist/etc/pacman.d/closure-mirrorlist"
     mirrorlist.parent.mkdir(parents=True, exist_ok=True)
-    mirrorlist.write_text(f"# Arch snapshot tested by Closure OS CI; moved forward by closure-os-mirrorlist updates\n"
-                          f"Server = {server}/$repo/os/$arch\n")
+    lines = ["# Arch snapshot tested by Closure OS CI; moved forward by closure-os-mirrorlist updates"]
+    if pinned:  # package files come from the CDN, the databases (and so every version) from the snapshot
+        lines += [f"CacheServer = https://{host}.mirror.pkgbuild.com/$repo/os/$arch" for host in ("geo", "fastly")]
+    lines.append(f"Server = {server}/$repo/os/$arch")
+    mirrorlist.write_text("\n".join(lines) + "\n")
     print(counts)
     return 0 if all(counts.values()) else 1
 

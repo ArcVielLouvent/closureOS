@@ -533,8 +533,15 @@ fi
 # Pin the image contents to the tested Arch snapshot
 if [[ -n "${CLOSURE_PIN}" ]]; then
     log "Pinning packages to the Arch Linux Archive snapshot ${CLOSURE_PIN}"
-    echo "Server = https://archive.archlinux.org/repos/${CLOSURE_PIN}/\$repo/os/\$arch" > "${WORK_DIR}/mirrorlist"
+    # CacheServer serves package files only (never databases): the snapshot still decides every
+    # version, while the CDN delivers the files and the slow archive is the fallback for old ones.
+    cat > "${WORK_DIR}/mirrorlist" <<EOF
+CacheServer = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
+CacheServer = https://fastly.mirror.pkgbuild.com/\$repo/os/\$arch
+Server = https://archive.archlinux.org/repos/${CLOSURE_PIN}/\$repo/os/\$arch
+EOF
     sed -i "s|^Include = /etc/pacman.d/mirrorlist|Include = ${WORK_DIR}/mirrorlist|" "${PROFILE_DIR}/pacman.conf"
+    sed -i '/^\[options\]/a DisableDownloadTimeout' "${PROFILE_DIR}/pacman.conf"
 fi
 
 # Ship the Closure packages inside the image; the installer registers them so `pacman -Syu` can update them
@@ -565,7 +572,14 @@ sed -e "s|@CLOSURE_VERSION@|${CLOSURE_VERSION}|g" \
     "${REPO_ROOT}/archiso/profiledef.sh" > "${PROFILE_DIR}/profiledef.sh"
 
 log "Building hybrid BIOS + UEFI ArchISO via mkarchiso (squashfs=${CLOSURE_SQUASHFS_COMP}) -> ${OUT_DIR}/${ISO_NAME}..."
-mkarchiso -v -w "${MKARCHISO_WORK}" -o "${OUT_DIR}" "${PROFILE_DIR}"
+# A dropped download must not throw away the whole build: downloaded packages stay cached.
+for attempt in 1 2 3; do
+    mkarchiso -v -w "${MKARCHISO_WORK}" -o "${OUT_DIR}" "${PROFILE_DIR}" && break
+    [[ "${attempt}" == 3 ]] && { echo "Error: mkarchiso failed three times." >&2; exit 1; }
+    log "mkarchiso failed (attempt ${attempt}); retrying in 60 s"
+    sleep 60
+    rm -rf "${MKARCHISO_WORK}"
+done
 
 BUILT_ISO="$(ls -1t "${OUT_DIR}"/closure-os-*.iso | head -n1)"
 if [[ "${BUILT_ISO}" != "${OUT_DIR}/${ISO_NAME}" ]]; then

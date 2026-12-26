@@ -1,6 +1,7 @@
 """In-place update: package split must not touch foreign files; downloads are verified."""
 import hashlib
 import io
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -56,6 +57,19 @@ class Split(unittest.TestCase):
                     "etc/plymouth/plymouthd.conf", "etc/closure-os/active-mode.json", "etc/mkinitcpio.d/linux-zen.preset",
                     "var/lib/closure-os/proton/state.json"):
             self.assertIsNone(split.owner(rel), rel)
+
+    def test_pinned_mirrorlist_keeps_versions_from_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage, out = Path(tmp) / "stage", Path(tmp) / "out"
+            for rel in ("usr/local/bin/closure-x", "etc/xdg/labwc/rc.xml", "usr/share/themes/x/themerc"):
+                (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+                (stage / rel).write_text("x")
+            subprocess.run([sys.executable, str(ROOT / "packaging/split.py"), str(stage), str(out), "2026/12/23"],
+                           check=True, capture_output=True)
+            lines = (out / "mirrorlist/etc/pacman.d/closure-mirrorlist").read_text().splitlines()
+        servers = [line for line in lines if line.startswith("Server")]
+        self.assertEqual(servers, ["Server = https://archive.archlinux.org/repos/2026/12/23/$repo/os/$arch"])
+        self.assertTrue([line for line in lines if line.startswith("CacheServer")])
 
     def test_closure_files_have_an_owner(self):
         self.assertEqual(split.owner("usr/lib/closure-os/compat/closure_gpu.py"), "core")

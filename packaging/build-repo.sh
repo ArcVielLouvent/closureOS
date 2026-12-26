@@ -28,6 +28,14 @@ fi
 
 rm -f "${REPO_OUT}"/*.pkg.tar.zst "${REPO_OUT}"/closure-os.db* "${REPO_OUT}"/closure-os.files*
 cp "${work}"/out/*.pkg.tar.zst "${REPO_OUT}/"
+# files owned by the build user instead of root would break sudo and the installed system
+for pkg in "${REPO_OUT}"/*.pkg.tar.zst; do
+    listing="$(tar --zstd -tvf "${pkg}" --numeric-owner)"
+    if awk '$2 != "0/0"' <<<"${listing}" | grep . >&2; then
+        echo "Error: ${pkg##*/} contains files not owned by root" >&2
+        exit 1
+    fi
+done
 (cd "${REPO_OUT}" && repo-add -q closure-os.db.tar.gz ./*.pkg.tar.zst)
 # release assets cannot be symlinks
 for db in db files; do
