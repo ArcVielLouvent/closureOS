@@ -571,6 +571,7 @@ fi
 sed -e "s|@CLOSURE_VERSION@|${CLOSURE_VERSION}|g" \
     -e "s|@SQUASHFS_OPTS@|${SQUASHFS_OPTS}|g" \
     "${REPO_ROOT}/archiso/profiledef.sh" > "${PROFILE_DIR}/profiledef.sh"
+bash "${REPO_ROOT}/build/profile-permissions.sh" "${AIROOTFS}" "${PROFILE_DIR}/profiledef.sh"
 
 log "Building hybrid BIOS + UEFI ArchISO via mkarchiso (squashfs=${CLOSURE_SQUASHFS_COMP}) -> ${OUT_DIR}/${ISO_NAME}..."
 # A dropped download must not throw away the whole build: downloaded packages stay cached.
@@ -588,6 +589,18 @@ BUILT_ISO="$(ls -1t "${OUT_DIR}"/closure-os-*.iso | head -n1)"
 if [[ "${BUILT_ISO}" != "${OUT_DIR}/${ISO_NAME}" ]]; then
     mv -f "${BUILT_ISO}" "${OUT_DIR}/${ISO_NAME}"
 fi
+
+# what makes the image large, published with the CI report
+{
+    echo "== ISO boot files and system image"
+    ls -l "${MKARCHISO_WORK}"/iso/arch/boot/x86_64/ "${MKARCHISO_WORK}"/iso/arch/x86_64/
+    echo "== Largest directories in the system image (MB)"
+    du -xm --max-depth=3 "${MKARCHISO_WORK}/x86_64/airootfs/usr" | sort -rn | awk 'NR<=40'
+    echo "== Largest packages (installed MB)"
+    pacman --root "${MKARCHISO_WORK}/x86_64/airootfs" --dbpath "${MKARCHISO_WORK}/x86_64/airootfs/var/lib/pacman" -Qi |
+        awk -F': +' '/^Name/{n=$2} /^Installed Size/{split($2,a," "); m=a[2]=="GiB"?1024:(a[2]=="KiB"?1/1024:1); printf "%.1f %s\n", a[1]*m, n}' |
+        sort -rn | awk 'NR<=50'
+} > "${OUT_DIR}/size-report.txt" 2>&1 || echo "size report incomplete" >&2
 
 (
     cd "${OUT_DIR}"

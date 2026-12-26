@@ -119,6 +119,24 @@ def desktop() -> None:
     kernel_clean()
 
 
+def diag() -> None:
+    """Why is there no desktop: printed to the console, collected by the host."""
+    for title, cmd in (
+            ("cmdline", "cat /proc/cmdline"),
+            ("kernel display options",
+             "zcat /proc/config.gz | grep -E 'SIMPLEDRM|SYSFB|EFIDRM|VESADRM|CONFIG_FB_(EFI|VESA)|VMWGFX'"),
+            ("drm devices", "ls -l /dev/dri /sys/class/drm"),
+            ("framebuffers", "cat /proc/fb"),
+            ("display hardware", "lspci -nnk | grep -A3 -E 'VGA|Display'"),
+            ("graphics modules", "lsmod | grep -E 'drm|vmwgfx|bochs|qxl|virtio_gpu|cirrus'"),
+            ("kernel messages", "dmesg | grep -iE 'drm|vmwgfx|framebuffer|fbcon|simple-framebuffer' | tail -30"),
+            ("login service", "journalctl -b --no-pager -u sddm | tail -30"),
+            ("session log", "tail -30 /home/closure/.local/share/sddm/wayland-session.log"),
+            ("X server log", "grep -E '\\(EE\\)|\\(WW\\)' /var/log/Xorg.0.log | tail -20"),
+            ("processes", "ps -eo user,comm | grep -E 'sddm|Xorg|labwc|qs|quickshell|swaybg'")):
+        print(f"--- {title}\n{run(cmd).stdout.strip()}")
+
+
 def stress(seconds: int) -> None:
     res = run(f"stress-ng --cpu 0 --vm 2 --vm-bytes 60% --hdd 1 --hdd-bytes 1G --fork 4 --timeout {seconds}s "
               "--temp-path /var/tmp --metrics-brief", seconds + 120)
@@ -219,7 +237,7 @@ def scrub() -> None:
 def main() -> int:
     what = sys.argv[1]
     arg = int(sys.argv[2]) if len(sys.argv) > 2 else 60
-    table = {"health": health, "desktop": desktop, "oom": oom, "diskfull": diskfull,
+    table = {"health": health, "desktop": desktop, "diag": diag, "oom": oom, "diskfull": diskfull,
              "concurrency": concurrency, "network": network, "scrub": scrub}
     try:
         if what == "stress":

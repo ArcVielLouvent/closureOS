@@ -354,7 +354,7 @@ if [[ "${INITIAL_PROFILE}" == "server" ]]; then
     systemctl disable sddm.service bluetooth.service || true
 fi
 
-# GRUB: PRTS-Crimson theme, 1366x768, menu visible for 5 seconds
+# GRUB: PRTS-Crimson theme, native screen resolution, menu visible for 5 seconds
 set_grub() { # set_grub KEY VALUE
     if grep -q "^\$1=" /etc/default/grub 2>/dev/null; then
         sed -i "s|^\$1=.*|\$1=\$2|" /etc/default/grub
@@ -369,7 +369,7 @@ set_grub GRUB_CMDLINE_LINUX '"rootdelay=30"'
 set_grub GRUB_DISTRIBUTOR '"Closure OS"'
 set_grub GRUB_TIMEOUT 5
 set_grub GRUB_TIMEOUT_STYLE menu
-set_grub GRUB_GFXMODE '"1366x768,1920x1080,auto"'
+set_grub GRUB_GFXMODE '"auto"'
 set_grub GRUB_GFXPAYLOAD_LINUX keep
 set_grub GRUB_TERMINAL_OUTPUT gfxterm
 set_grub GRUB_THEME /boot/grub/themes/prts-crimson/theme.txt

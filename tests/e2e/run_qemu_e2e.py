@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from boot_frames import BootRecorder
+
 # Strip ANSI CSI, systemd 257+ OSC 3008 shell integration (\x1b]3008;...\x1b\\), and single ESC codes
 _OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -158,13 +160,19 @@ def wait_for_serial_regex(
     line_buf: list[str],
     mid_callback=None,
     mid_delay_s: float = 0.0,
+    tick=None,
+    tick_s: float = 1.0,
 ) -> tuple[Optional[re.Match[str]], str]:
     """Waits until regex matches ANSI/OSC-stripped serial output, continuously draining & logging."""
     start = time.time()
     deadline = start + timeout_s
     captured = ""
     mid_fired = False
+    next_tick = start
     while time.time() < deadline:
+        if tick and time.time() >= next_tick:
+            tick()
+            next_tick = time.time() + tick_s
         if mid_callback and not mid_fired and (time.time() - start) >= mid_delay_s:
             mid_fired = True
             mid_callback()
@@ -247,12 +255,18 @@ def main() -> int:
         ser.setblocking(False)
 
         with serial_log_path.open("w", encoding="utf-8") as slog:
-            drain_serial(ser, 8.0, slog, line_buf)
-            qmp.screendump(shots_dir / "01_boot.ppm", shots_dir / "01_boot_plymouth.png")
-
-            print("[QEMU-E2E] Waiting for Closure OS root shell prompt on ttyS0...", flush=True)
+            print("[QEMU-E2E] Waiting for Closure OS root shell prompt on ttyS0, recording the screen...", flush=True)
+            recorder = BootRecorder(qmp, shots_dir)
             boot_re = re.compile(r"root@closure-os")
-            m_boot, _ = wait_for_serial_regex(ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf)
+            m_boot, _ = wait_for_serial_regex(
+                ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf, tick=recorder.capture
+            )
+            # the Reveal plays after the console is up, while plymouth-quit hands over to the login screen
+            for _ in range(12):
+                recorder.capture()
+                drain_serial(ser, 0.7, slog, line_buf)
+            boot_report = recorder.finish()
+            print(f"[QEMU-E2E] Boot recording: {boot_report}", flush=True)
             if not m_boot:
                 qmp.screendump(shots_dir / "timeout_state.ppm", shots_dir / "timeout_state.png")
                 raise RuntimeError("Closure OS did not reach root console prompt within boot timeout!")
@@ -324,11 +338,14 @@ def main() -> int:
                 "guest_e2e_rc": e2e_rc,
                 "guest_suite_passed": bool(guest_report.get("passed", False)),
                 "screenshots": sorted(p.name for p in shots_dir.glob("*.png")),
+                "boot_splash": boot_report,
             }
             (art_dir / "e2e_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
             print("[QEMU-E2E] Summary:", json.dumps(summary, indent=2), flush=True)
 
-            if not summary["guest_suite_passed"] or not summary["clean_shutdown_ok"]:
+            if not boot_report["splash_seen"]:
+                print("[QEMU-E2E] FAIL: the Plymouth splash never appeared on screen during boot.", flush=True)
+            if not (summary["guest_suite_passed"] and summary["clean_shutdown_ok"] and boot_report["splash_seen"]):
                 return 1
             return 0
     except Exception:

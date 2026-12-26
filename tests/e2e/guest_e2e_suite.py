@@ -93,6 +93,19 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert not missing, f"Missing Plymouth boot sprites: {missing}"
     assert (ply_dir / "prts-crimson.script").exists()
     assert "Theme=prts-crimson" in Path("/etc/plymouth/plymouthd.conf").read_text()
+    # the splash runs from the initramfs, so the theme has to be inside it, not only on the system image
+    medium = Path("/run/archiso/bootmnt")
+    if not list(medium.glob("*/boot/x86_64/initramfs-linux*.img")):  # copytoram released the boot medium
+        uuid = Path("/proc/cmdline").read_text().split("archisosearchuuid=")[1].split()[0]
+        medium = Path("/run/closure-e2e-medium")
+        medium.mkdir(exist_ok=True)
+        run_cmd(["mount", "-o", "ro", f"/dev/disk/by-uuid/{uuid}", str(medium)])
+    images = sorted(medium.glob("*/boot/x86_64/initramfs-linux*.img"))
+    assert images, "no initramfs found on the boot medium"
+    for image in images:
+        listing = run_cmd(["lsinitcpio", str(image)], timeout=240).stdout
+        assert "themes/prts-crimson/prts-crimson.script" in listing, f"{image.name} has no Closure splash theme"
+        assert "plymouth/script.so" in listing, f"{image.name} cannot run script themes"
     assert Path("/etc/systemd/zram-generator.conf").exists()
     assert Path("/usr/libexec/closure-os/firstboot-init.sh").exists()
     assert not Path("/etc/systemd/system/closure-wine-proton.slice").exists()
@@ -104,7 +117,7 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
 
     groups_out = run_cmd(["id", "-nG", "closure"]).stdout
     assert "wheel" in groups_out and "sshusers" in groups_out, f"Missing groups on closure: {groups_out}"
-    return {"stages_verified": len(stages), "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
+    return {"stages_verified": len(stages), "initramfs_checked": [i.name for i in images], "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
 
 
 def test_02_stage7_authentication() -> Dict[str, Any]:
@@ -168,6 +181,14 @@ def test_03_desktop_ui_and_zero_terminal_guis() -> Dict[str, Any]:
         for name in ("pkexec", "nm-connection-editor", "blueman-manager", "pavucontrol", "wlr-randr", "brightnessctl", "udisksctl")
     }
     assert gui_tools["pkexec"] and gui_tools["pavucontrol"], f"Essential zero-terminal GUI tools missing: {gui_tools}"
+
+    print(run_cmd(["sh", "-c", "uname -r; zcat /proc/config.gz | grep -E "
+                   "'SIMPLEDRM|SYSFB|EFIDRM|VESADRM|CONFIG_FB_(EFI|VESA)|DRM_VMWGFX'"]).stdout, flush=True)
+
+    # mkarchiso drops file modes: a helper without its execute bit fails silently at login
+    not_executable = [str(p) for p in Path("/usr/local/bin").glob("closure*") if not os.access(p, os.X_OK)]
+    assert not not_executable, f"Closure programs without execute permission: {not_executable}"
+    assert shutil.which("closure-shell-guard"), "closure-shell-guard is missing: the desktop shell cannot start"
 
     # Go from the login screen to the session: temporary E2E autologin drop-in, then restart SDDM
     conf = Path("/etc/sddm.conf.d/90-e2e-autologin.conf")

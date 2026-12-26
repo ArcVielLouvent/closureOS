@@ -24,7 +24,7 @@ RULES = [
     ("core", ["usr/lib/closure-os/*", "usr/libexec/closure-os/*", "usr/local/bin/*", "usr/share/closure-os/*",
               "etc/closure-os/*", "etc/systemd/system/closure-*", "etc/systemd/system/cardinal-*",
               "etc/systemd/system.conf.d/*closure*", "etc/binfmt.d/closure-*", "etc/pacman.d/hooks/*",
-              "etc/modprobe.d/closure-*", "etc/modules-load.d/closure-*", "etc/polkit-1/rules.d/*closure*",
+              "etc/profile.d/closure-*", "etc/modprobe.d/closure-*", "etc/modules-load.d/closure-*", "etc/polkit-1/rules.d/*closure*",
               "usr/share/polkit-1/actions/org.closureos.policy", "usr/share/applications/closure*",
               "usr/share/mime/packages/closure*", "usr/share/glib-2.0/schemas/*closure*",
               "etc/NetworkManager/conf.d/*closure*", "etc/pipewire/pipewire.conf.d/*closure*",
