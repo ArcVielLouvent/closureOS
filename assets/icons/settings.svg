@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-  <title>Pengaturan</title>
+  <title>Settings</title>
   <circle cx="24" cy="24" r="6"/>
   <path d="M24 4 v6 M24 38 v6 M4 24 h6 M38 24 h6 M9.9 9.9 l4.2 4.2 M33.9 33.9 l4.2 4.2 M9.9 38.1 l4.2-4.2 M33.9 14.1 l4.2-4.2"/>
   <circle cx="24" cy="24" r="13"/>

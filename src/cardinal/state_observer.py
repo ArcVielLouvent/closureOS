@@ -253,4 +253,9 @@ class StateObserver:
                         await asyncio.wait_for(proc.wait(), timeout=2.0)
                     except asyncio.TimeoutError:
                         proc.kill()
+                # drain to EOF so the pipe is closed while the event loop still exists
+                try:
+                    await asyncio.wait_for(proc.stdout.read(), timeout=1.0)
+                except (asyncio.TimeoutError, OSError, RuntimeError):
+                    pass
             await asyncio.sleep(2.0)

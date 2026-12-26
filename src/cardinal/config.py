@@ -53,6 +53,12 @@ DRIVER_TOKENS: FrozenSet[str] = frozenset(
         "uvcvideo",
         "r8169",
         "e1000e",
+        # other PCs the SSD may be plugged into
+        "i915",
+        "nouveau",
+        "mt7921e",
+        "rtw89",
+        "brcmfmac",
     }
 )
 
@@ -94,6 +100,10 @@ class CardinalConfig:
     recovery_script: Path = Path(
         os.environ.get("CARDINAL_RECOVERY_SCRIPT", "/usr/libexec/closure-os/heal_core.sh")
     )
+    update_marker: Path = Path(
+        os.environ.get("CARDINAL_UPDATE_MARKER", "/var/lib/closure-os/update-pending.json")
+    )
+    update_check_delay_sec: float = 75.0   # let services and drivers settle after boot
     cgroup_root: Path = Path(os.environ.get("CARDINAL_CGROUP_ROOT", "/sys/fs/cgroup"))
     proton_prefix_root: Path = Path(
         os.environ.get("CLOSURE_PROTON_PREFIX_ROOT", "/home/closure/.local/share/closure/proton-prefixes")

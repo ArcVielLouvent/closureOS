@@ -1,0 +1,51 @@
+{
+ "act1_launch": {
+  "w": 259,
+  "h": 450,
+  "body": "act1_launch_body.png",
+  "drones": [
+   {
+    "file": "act1_launch_drone0.png",
+    "x": 179,
+    "y": 7,
+    "w": 80,
+    "h": 60
+   }
+  ]
+ },
+ "act2_victoria": {
+  "w": 219,
+  "h": 450,
+  "body": "act2_victoria_body.png",
+  "drones": [
+   {
+    "file": "act2_victoria_drone0.png",
+    "x": 143,
+    "y": 0,
+    "w": 76,
+    "h": 47
+   }
+  ]
+ },
+ "act3_prts": {
+  "w": 243,
+  "h": 450,
+  "body": "act3_prts_body.png",
+  "drones": [
+   {
+    "file": "act3_prts_drone0.png",
+    "x": 0,
+    "y": 0,
+    "w": 81,
+    "h": 63
+   },
+   {
+    "file": "act3_prts_drone1.png",
+    "x": 165,
+    "y": 44,
+    "w": 78,
+    "h": 69
+   }
+  ]
+ }
+}

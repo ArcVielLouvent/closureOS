@@ -1,0 +1,34 @@
+# Closure OS packages. The files come from `build/build-iso.sh --stage`, cut up by split.py;
+# packaging/build-repo.sh prepares $CLOSURE_SPLIT and calls makepkg.
+pkgbase=closure-os
+pkgname=(closure-os-core closure-os-shell closure-os-themes closure-os-mirrorlist)
+pkgver=${CLOSURE_PKGVER:-1.0.0}
+pkgrel=1
+arch=(any)
+url="https://github.com/ArcVielLouvent/closureOS"
+license=(custom)
+options=(!strip !debug)
+
+# files in the package belong to root, whoever staged them
+_copy() { cp -a --no-preserve=ownership "${CLOSURE_SPLIT:?set by build-repo.sh}/$1/." "$pkgdir/"; }
+
+package_closure-os-core() {
+    pkgdesc="Closure OS core: Cardinal SAO, Proton integration, control tools"
+    _copy core
+}
+
+package_closure-os-shell() {
+    pkgdesc="Closure OS desktop shell (Quickshell and labwc configuration)"
+    backup=(etc/closure-os/alacritty/alacritty.toml etc/closure-os/dunst/dunstrc)
+    _copy shell
+}
+
+package_closure-os-themes() {
+    pkgdesc="Closure OS wallpapers, boot animation, login and GTK themes"
+    _copy themes
+}
+
+package_closure-os-mirrorlist() {
+    pkgdesc="Tested Arch Linux Archive snapshot used by Closure OS"
+    _copy mirrorlist
+}

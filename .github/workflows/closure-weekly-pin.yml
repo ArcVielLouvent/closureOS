@@ -1,0 +1,51 @@
+name: Closure OS — weekly Arch snapshot update
+
+# Installed systems only ever see an Arch snapshot that passed the whole pipeline:
+# build from a newer date, run every boot/stability test, and only then move packaging/pinned-date.
+on:
+  schedule:
+    - cron: "17 2 * * 1" # Monday 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  candidate:
+    name: "Pick the candidate date"
+    runs-on: ubuntu-24.04
+    outputs:
+      date: ${{ steps.pick.outputs.date }}
+    steps:
+      - name: Two days ago (the archive for that day is complete)
+        id: pick
+        run: echo "date=$(date -u -d '2 days ago' +%Y/%m/%d)" >> "${GITHUB_OUTPUT}"
+
+  verify:
+    name: "Test the candidate"
+    needs: candidate
+    uses: ./.github/workflows/closure-os-ci-cd.yml
+    with:
+      pinned_date: ${{ needs.candidate.outputs.date }}
+
+  promote:
+    name: "Move the pin"
+    needs: [candidate, verify]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Commit the tested date
+        env:
+          PIN: ${{ needs.candidate.outputs.date }}
+        run: |
+          echo "${PIN}" > packaging/pinned-date
+          git diff --quiet && exit 0
+          git config user.name "closure-ci"
+          git config user.email "closure-ci@users.noreply.github.com"
+          git commit -am "chore(pin): Arch snapshot ${PIN} passed every test"
+          git pull --rebase origin main
+          git push origin HEAD:main

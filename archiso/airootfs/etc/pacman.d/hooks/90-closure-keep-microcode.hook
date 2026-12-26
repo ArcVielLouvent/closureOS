@@ -1,0 +1,11 @@
+# mkarchiso empties /boot, so keep a copy of the microcode image for the installer
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = boot/amd-ucode.img
+
+[Action]
+Description = Keeping a copy of the AMD microcode for the Closure OS installer
+When = PostTransaction
+Exec = /usr/bin/install -Dm644 /boot/amd-ucode.img /usr/share/closure-os/boot/amd-ucode.img

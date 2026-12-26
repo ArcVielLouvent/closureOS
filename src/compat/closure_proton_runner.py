@@ -28,6 +28,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import closure_gpu  # noqa: E402  (sibling module, installed next to this script)
+
 PREFIX_ROOT = Path(
     os.environ.get(
         "CLOSURE_PROTON_PREFIX_ROOT",
@@ -193,8 +196,18 @@ def build_proton_env(prefix_name: str) -> Tuple[Path, Dict[str, str]]:
         env["WINEFSYNC"] = "1" if cfg.get("esync_fsync_fallback", True) else "0"
         env["WINEESYNC"] = "1" if cfg.get("esync_fsync_fallback", True) else "0"
 
-    env["PROTON_USE_WINED3D"] = "0" if cfg.get("dxvk", True) else "1"
-    env["PROTON_NO_D3D12"] = "0" if cfg.get("vkd3d_proton", True) else "1"
+    use_dxvk = cfg.get("dxvk", True)
+    if use_dxvk:
+        # decided per launch: the same SSD may be in a different PC than last time
+        renderer, reason = closure_gpu.choose_renderer(
+            closure_gpu.vulkan_devices(),
+            closure_gpu.dxvk_baseline(DECOUPLED_ACTIVE if DECOUPLED_ACTIVE.exists() else BUILTIN_RUNTIME),
+            os.environ.get("CLOSURE_GPU_MODE", ""),
+        )
+        use_dxvk = renderer == "dxvk"
+        print(f"[Closure Proton] 3D renderer: {renderer} ({reason})", file=sys.stderr)
+    env["PROTON_USE_WINED3D"] = "0" if use_dxvk else "1"
+    env["PROTON_NO_D3D12"] = "0" if use_dxvk and cfg.get("vkd3d_proton", True) else "1"
     env.setdefault("DXVK_LOG_LEVEL", "none")
     env.setdefault("VKD3D_DEBUG", "none")
     return compat_dir, env
@@ -214,6 +227,16 @@ def request_cardinal_prefix_heal(compat_dir: Path) -> Dict[str, object]:
         return {"healed": False, "error": str(exc)}
 
 
+def windows_argv(exe_path: str, extra_args: List[str]) -> List[str]:
+    """.msi and batch files are not executables: they need msiexec / cmd inside the prefix."""
+    lower = exe_path.lower()
+    if lower.endswith(".msi"):
+        return ["msiexec", "/i", exe_path, *extra_args]
+    if lower.endswith((".bat", ".cmd")):
+        return ["cmd", "/c", exe_path, *extra_args]
+    return [exe_path, *extra_args]
+
+
 def run_windows_app(prefix_name: str, exe_path: str, extra_args: List[str], auto_heal_on_crash: bool = True) -> int:
     caps = detect_runtime_capabilities()
     engine = str(caps["runtime_engine"])
@@ -224,10 +247,11 @@ def run_windows_app(prefix_name: str, exe_path: str, extra_args: List[str], auto
 
     compat_dir, env = build_proton_env(prefix_name)
 
+    target = windows_argv(exe_path, extra_args)
     if engine == "proton":
-        cmd = [str(binary), "run", exe_path, *extra_args]
+        cmd = [str(binary), "run", *target]
     else:
-        cmd = [str(binary), exe_path, *extra_args]
+        cmd = [str(binary), *target]
 
     if shutil.which("systemd-run") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         cmd = ["systemd-run", "--user", "--scope", "--slice=closure-proton.slice", "--", *cmd]

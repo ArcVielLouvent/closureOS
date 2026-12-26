@@ -3,7 +3,7 @@
   <menu id="root-menu">
     <item label="Terminal"><action name="Execute" command="alacritty" /></item>
     <item label="Command Palette  >_"><action name="Execute" command="qs -c prts ipc call launcher toggle" /></item>
-    <item label="Control Hub"><action name="Execute" command="python3 /usr/lib/closure-os/compat/closure_app_hub.py" /></item>
+    <item label="Control Hub"><action name="Execute" command="closure-control-hub" /></item>
     <separator />
     <item label="Reload Desktop"><action name="Reconfigure" /></item>
     <item label="Lock Screen"><action name="Execute" command="swaylock -f -C /etc/closure-os/labwc/swaylock.conf" /></item>

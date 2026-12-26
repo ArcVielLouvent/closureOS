@@ -23,6 +23,8 @@ Singleton {
     property bool gaming: false
     property int recoveries: 0
     property int workspace: 0
+    property string ssid: ""
+    property int bright: -1
 
     function apply(line) {
         var d;
@@ -45,6 +47,8 @@ Singleton {
         cardinal = d.cardinal;
         gaming = d.gaming;
         recoveries = d.rec;
+        ssid = d.ssid || "";
+        bright = d.bright === undefined ? -1 : d.bright;
     }
 
     Process {
@@ -62,6 +66,25 @@ Singleton {
     onActiveWindowChanged: {
         var id = activeWindow ? activeWindow.appId : "";
         Quickshell.execDetached(["closure-ws", "focus", id]);
+    }
+
+    function setVolume(fraction) {
+        vol = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+        muted = false;
+        Quickshell.execDetached(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", vol + "%"]);
+        Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
+    }
+
+    function toggleMute() {
+        muted = !muted;
+        Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", muted ? "1" : "0"]);
+    }
+
+    function setBrightness(fraction) {
+        if (bright < 0)
+            return;
+        bright = Math.round(Math.max(0.05, Math.min(1, fraction)) * 100);
+        Quickshell.execDetached(["brightnessctl", "-q", "set", bright + "%"]);
     }
 
     Timer {

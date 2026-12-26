@@ -4,11 +4,34 @@ on:
   push:
     branches:
       - main
+      - "ci/**" # verification branches: everything runs, nothing is released
     tags:
       - "v*.*.*"
   pull_request:
     branches:
       - main
+  workflow_call: # used by closure-weekly-pin.yml to test a newer Arch snapshot
+    inputs:
+      pinned_date:
+        description: "Arch Linux Archive date to build from (YYYY/MM/DD)"
+        required: true
+        type: string
+      closure_version:
+        required: false
+        default: "1.0.0"
+        type: string
+      bundle_ge_proton:
+        required: false
+        default: false
+        type: boolean
+      run_qemu_e2e:
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       closure_version:
@@ -33,7 +56,7 @@ on:
         type: boolean
 
 concurrency:
-  group: closure-os-ci-${{ github.ref }}
+  group: closure-os-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
@@ -70,8 +93,8 @@ jobs:
           python3 -m compileall -q src scripts tests
           while IFS= read -r -d '' sh; do
             bash -n "${sh}"
-          done < <(find build config scripts src tests installer archiso shell -name '*.sh' -print0)
-          bash -n shell/scripts/closure-ws themes/labwc-prts-crimson/autostart
+          done < <(find build config scripts src tests installer archiso shell packaging -name '*.sh' -print0)
+          bash -n shell/scripts/closure-ws shell/scripts/closure-shell-guard themes/labwc-prts-crimson/autostart packaging/PKGBUILD
           xmllint --noout themes/labwc-prts-crimson/rc.xml themes/labwc-prts-crimson/menu.xml assets/icons/*.svg
 
           python3 - <<'PY'
@@ -82,7 +105,7 @@ jobs:
           print("All JSON & Polkit XML configs parsed cleanly.")
           PY
 
-          if grep -RnE '\b(apt-get|dpkg|debootstrap|lxpolkit|zram-tools)\b' build config src installer archiso shell themes; then
+          if grep -rnE '\b(apt-get|dpkg|debootstrap|lxpolkit|zram-tools)\b' build config src installer archiso shell themes; then
             echo "ERROR: Found obsolete Debian reference in Arch Minimal codebase!" >&2
             exit 1
           fi
@@ -105,7 +128,15 @@ jobs:
             scripts/telemetry_monitor.sh
 
       - name: Run Unit & Architectural Contract Tests
-        run: python3 -m unittest discover -s tests/unit -p "test_*.py" -v
+        run: |
+          set -o pipefail
+          mkdir -p gate-report
+          python3 -m unittest discover -s tests/unit -p "test_*.py" -v 2>&1 | tee gate-report/unit.log
+
+      - name: Daemon stress, fuzz, concurrency & crash recovery
+        run: |
+          set -o pipefail
+          python3 tests/stability/run_local.py 2>&1 | tee gate-report/daemon-stability.log
 
       - name: Stop telemetry & publish Stage 1 summary
         if: always()
@@ -115,6 +146,13 @@ jobs:
             echo "## Stage 1 — Static Gate, Assets & Unit Tests"
             cat telemetry/unit_and_static_gate/summary.md
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Publish this job's results to the ci-reports branch
+        if: always() && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci_publish_report.sh 1-gate "${{ job.status }}" gate-report
 
       - name: Upload Stage 1 telemetry
         if: always()
@@ -141,7 +179,7 @@ jobs:
     name: "2. Build Arch Minimal Hybrid ISO"
     needs: unit-and-static-gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       closure_version: ${{ steps.meta.outputs.closure_version }}
       iso_name: ${{ steps.meta.outputs.iso_name }}
@@ -187,9 +225,15 @@ jobs:
           CLOSURE_VERSION: ${{ steps.meta.outputs.closure_version }}
           CLOSURE_BUNDLE_GE_PROTON: ${{ inputs.bundle_ge_proton == true && '1' || '0' }}
           ISO_NAME: ${{ steps.meta.outputs.iso_name }}
+          INPUT_PIN: ${{ inputs.pinned_date }}
         run: |
-          sudo -E bash build/build-iso.sh
+          set -o pipefail
+          # unset = use packaging/pinned-date; an empty value would build from unpinned mirrors
+          if [[ -n "${INPUT_PIN}" ]]; then export CLOSURE_PIN="${INPUT_PIN}"; fi
+          mkdir -p build-report
+          sudo -E bash build/build-iso.sh 2>&1 | tee build-report/build.log
           sudo chown -R "$(id -u):$(id -g)" dist
+          ls -l dist dist/repo | tee build-report/dist.txt
 
       - name: Verify ISO integrity, bootable El Torito signature & SHA-256
         id: verify
@@ -228,6 +272,21 @@ jobs:
             dist/${{ steps.meta.outputs.iso_name }}
             dist/${{ steps.meta.outputs.iso_name }}.sha256
           retention-days: 14
+
+      - name: Upload the Closure OS package repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-repo
+          path: dist/repo/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish this job's results to the ci-reports branch
+        if: always() && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci_publish_report.sh 2-build "${{ job.status }}" build-report
 
       - name: Upload Stage 2 telemetry
         if: always()
@@ -329,12 +388,90 @@ jobs:
           path: e2e-artifacts/
           retention-days: 14
 
+      - name: Publish this job's results to the ci-reports branch
+        if: always() && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci_publish_report.sh 3-e2e "${{ job.status }}" e2e-artifacts
+
       - name: Upload Stage 3 telemetry
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: telemetry-qemu-e2e
           path: telemetry/qemu_e2e_validation/
+          retention-days: 14
+
+  # ===========================================================================
+  # STAGE 3b: Install to a USB disk, boot it on different machines, inject faults
+  # ===========================================================================
+  stability-and-portability:
+    name: "3b. Stability & Portability (install, 4 machines, fault injection)"
+    needs: build-arch-iso
+    if: >-
+      needs.build-arch-iso.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.run_qemu_e2e == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout Closure OS repository
+        uses: actions/checkout@v4
+
+      - name: Reclaim runner disk space for the virtual disks
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h / /mnt || true
+
+      - name: Download built Closure OS ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-iso
+          path: dist
+
+      - name: Install QEMU, OVMF & Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-system-common qemu-system-modules-spice qemu-utils ovmf python3-pil
+          [[ -e /dev/kvm ]] && sudo chmod 666 /dev/kvm || echo "KVM unavailable; software emulation (slow)."
+
+      - name: Install, boot matrix, power cuts, rollback and fault injection
+        run: |
+          set -o pipefail
+          mkdir -p stability-artifacts
+          # disk images go to whichever filesystem has the most room
+          work="${RUNNER_TEMP}"
+          if [[ -d /mnt ]] && (( $(df --output=avail /mnt | tail -1) > $(df --output=avail "${work}" | tail -1) )); then
+            sudo mkdir -p /mnt/closure-stability && sudo chown "$(id -u):$(id -g)" /mnt/closure-stability
+            work=/mnt/closure-stability
+          fi
+          python3 tests/stability/qemu_stability.py --self-test --artifacts-dir stability-artifacts/self-test
+          python3 tests/stability/qemu_stability.py \
+            --iso "dist/${{ needs.build-arch-iso.outputs.iso_name }}" \
+            --artifacts-dir stability-artifacts --work-dir "${work}" --soak-seconds 600 \
+            2>&1 | tee stability-artifacts/run.log
+
+      - name: Stability report into Job Summary
+        if: always()
+        run: cat stability-artifacts/stability.md >> "${GITHUB_STEP_SUMMARY}" || true
+
+      - name: Publish this job's results to the ci-reports branch
+        if: always() && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci_publish_report.sh 3b-stability "${{ job.status }}" stability-artifacts
+
+      - name: Upload stability screenshots, serial logs & report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: closure-os-stability-artifacts
+          path: |
+            stability-artifacts/
+            !stability-artifacts/**/*.ppm
           retention-days: 14
 
   # ===========================================================================
@@ -346,6 +483,7 @@ jobs:
       - unit-and-static-gate
       - build-arch-iso
       - qemu-e2e-validation
+      - stability-and-portability
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -375,6 +513,7 @@ jobs:
             echo "- \`unit-and-static-gate\`: **${{ needs.unit-and-static-gate.result }}**"
             echo "- \`build-arch-iso\`: **${{ needs.build-arch-iso.result }}**"
             echo "- \`qemu-e2e-validation\`: **${{ needs.qemu-e2e-validation.result }}**"
+            echo "- \`stability-and-portability\`: **${{ needs.stability-and-portability.result }}**"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload aggregated cross-job telemetry report
@@ -396,6 +535,10 @@ jobs:
           fi
           if [[ "${{ needs.qemu-e2e-validation.result }}" != "success" && "${{ needs.qemu-e2e-validation.result }}" != "skipped" ]]; then
             echo "RELEASE GATE FAILED: qemu-e2e-validation=${{ needs.qemu-e2e-validation.result }}" >&2
+            exit 1
+          fi
+          if [[ "${{ needs.stability-and-portability.result }}" != "success" && "${{ needs.stability-and-portability.result }}" != "skipped" ]]; then
+            echo "RELEASE GATE FAILED: stability-and-portability=${{ needs.stability-and-portability.result }}" >&2
             exit 1
           fi
           if [[ "${GITHUB_REF}" == refs/tags/v* || "${{ inputs.publish_release }}" == "true" ]]; then
@@ -457,7 +600,7 @@ jobs:
           ## Verified Capabilities
           - **Arch Linux Minimal Foundation:** `linux-zen` (NTSYNC, cgroups v2, PSI), `[multilib]`, `zram-generator` (`zstd`), `systemd-binfmt`, `udisks2`/`gvfs`.
           - **Integrated OS-Level Proton Subsystem:** Native `.exe` execution via `binfmt_misc` + isolated prefixes + decoupled atomic updater (`closure-proton-update`).
-          - **Cardinal SAO Full-Spectrum Self-Healing:** Core OS integrity, Arch `pacman -Qkk` audit, Server units, Desktop UI, Linux apps (unsaved-data whitelist), Proton containment only (no auto-recovery), and `cgroup.freeze` Gaming Mode.
+          - **Cardinal SAO Full-Spectrum Self-Healing:** Core OS integrity, Arch `pacman -Qkk` audit, Server units, Desktop UI, Linux apps (unsaved-data whitelist), Proton prefix repair, and `cgroup.freeze` Gaming Mode.
           - **Zero-Terminal Admin GUI + Unrestricted Terminal:** 7-Tab Control Hub, GTK3 SSD Installer, 4-category >_ launcher, workspaces 0–4, HUD, Dunst, Polkit-GNOME, plus unrestricted `alacritty` / `wheel` terminal access.
           - **Dual-Profile Server OS Mode:** `closure-mode server|desktop` with TCP BBR, hardened `sshd.service`, default-deny `nftables`, and port 7878 loopback guard.
 
@@ -494,6 +637,7 @@ jobs:
       - unit-and-static-gate
       - build-arch-iso
       - qemu-e2e-validation
+      - stability-and-portability
       - telemetry-and-release-gate
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
@@ -501,6 +645,7 @@ jobs:
       needs.unit-and-static-gate.result == 'success' &&
       needs.build-arch-iso.result == 'success' &&
       needs.qemu-e2e-validation.result == 'success' &&
+      needs.stability-and-portability.result == 'success' &&
       needs.telemetry-and-release-gate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -524,13 +669,14 @@ jobs:
           name: closure-os-telemetry-report
           path: release-assets/
 
-      - name: Publish GitHub Release & sync release/v1.0
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOSURE_VERSION: ${{ needs.build-arch-iso.outputs.closure_version }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           DATE_TAG="$(date -u +%Y%m%d)"
-          TAG_NAME="v${CLOSURE_VERSION}-${DATE_TAG}-${SHORT_SHA}"
+          TAG_NAME="v${CLOSURE_VERSION%%-*}-${DATE_TAG}-${SHORT_SHA}"
 
           ISO_FILE="$(ls -1 release-assets/closure-os-*.iso | head -n1)"
           SHA_FILE="$(ls -1 release-assets/closure-os-*.iso.sha256 | head -n1)"
@@ -561,7 +707,7 @@ jobs:
           - **Commit:** \`${GITHUB_SHA}\`
           - **ISO File:** \`$(basename "${ISO_FILE}")\` (${ISO_SIZE_H})
           - **SHA-256:** \`${ISO_SHA256}\`
-          - **CI Gate:** 10/10 QEMU E2E + Static Gate + Telemetry PASSED
+          - **CI Gate:** Static Gate + 10/10 QEMU E2E + Stability & Portability PASSED
 
           ${SPLIT_NOTE}
 
@@ -569,9 +715,6 @@ jobs:
           1. Install **Ventoy** once on a USB drive.
           2. Download the \`.iso\` below and **copy it** to the Ventoy drive — boots on BIOS and UEFI.
           EOF
-
-          # Sync release/v1.0 to the passing commit
-          git push origin "HEAD:refs/heads/release/v1.0"
 
           # Terbitkan GitHub Release (Source code .zip & .tar.gz otomatis disertakan GitHub)
           gh release create "${TAG_NAME}" \
@@ -581,3 +724,43 @@ jobs:
             --notes-file release-notes.md
 
           echo "## Stage 5 — GitHub Release Published: \`${TAG_NAME}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ===========================================================================
+  # STAGE 6: Package repository that `closure-update` installs from
+  # ===========================================================================
+  publish-package-repo:
+    name: "6. Publish Closure OS package repository"
+    needs:
+      - unit-and-static-gate
+      - build-arch-iso
+      - qemu-e2e-validation
+      - stability-and-portability
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.unit-and-static-gate.result == 'success' &&
+      needs.build-arch-iso.result == 'success' &&
+      needs.qemu-e2e-validation.result == 'success' &&
+      needs.stability-and-portability.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download the tested package repository
+        uses: actions/download-artifact@v4
+        with:
+          name: closure-os-repo
+          path: repo
+
+      - name: Upload to the "repo" release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view repo >/dev/null 2>&1 || gh release create repo --latest=false \
+            --target "${GITHUB_SHA}" --title "Closure OS package repository" \
+            --notes "Tested packages used by closure-update. Not an installation image."
+          # packages first, databases last: a database never names a file that is not there yet
+          gh release upload repo repo/*.pkg.tar.zst --clobber
+          gh release upload repo repo/closure-os.db* repo/closure-os.files* --clobber
+          gh release view repo --json assets --jq '.assets[].name' | while read -r name; do
+            [[ -e "repo/${name}" ]] || gh release delete-asset repo "${name}" --yes
+          done

@@ -1,0 +1,5 @@
+# GTK on Wayland reads the theme from GSettings, so the default is set here
+[org.gnome.desktop.interface]
+gtk-theme='PRTS-Crimson'
+color-scheme='prefer-dark'
+icon-theme='Adwaita'

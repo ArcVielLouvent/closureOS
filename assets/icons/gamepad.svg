@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <title>Gaming mode</title>
+  <path d="M15 14 h18 a11 11 0 0 1 11 12 c1 12-7 14-12 6 H16 c-5 8-13 6-12-6 a11 11 0 0 1 11-12 Z"/>
+  <path d="M15 20 v8 M11 24 h8"/>
+  <circle cx="32" cy="22" r="1.5"/>
+  <circle cx="36" cy="27" r="1.5"/>
+</svg>

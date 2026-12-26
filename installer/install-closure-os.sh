@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Closure OS — Arch Linux Minimal Installer (Lenovo IdeaPad 330-14AST, SATA SSD) — DUAL MODE
 #
-#   MODE 1  full-disk (default) : erases the WHOLE disk -> GPT [bios_grub 2MiB | EFI 512MiB | ext4 root]
+#   MODE 1  full-disk (default) : erases the WHOLE disk -> GPT [bios_grub 2MiB | EFI 512MiB | Btrfs root]
+#       Btrfs subvolumes: @ (system), @home, @snapshots, @log, @pkg, @swap — updates can be rolled back.
+#       --filesystem ext4 installs without snapshots.
 #       sudo install-closure-os /dev/sda
 #   MODE 2  partition-only      : formats ONE root partition only; other disks and partitions are NOT touched,
 #                                 the existing ESP is reused (Windows/Linux dual boot, os-prober enabled)
@@ -19,6 +21,7 @@ fi
 
 AUTO_YES=0
 MODE="full-disk"
+ROOT_FS="btrfs"
 HOSTNAME_VAL="${CLOSURE_HOSTNAME:-closure-os}"
 USERNAME_VAL="${CLOSURE_USERNAME:-closure}"
 PASSWORD_VAL="${CLOSURE_PASSWORD:-closure}"
@@ -40,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --yes|-y) AUTO_YES=1; shift ;;
         --mode) MODE="${2:-full-disk}"; shift 2 ;;
+        --filesystem) ROOT_FS="${2:-btrfs}"; shift 2 ;;
         --efi) EFI_OPT="${2:-}"; shift 2 ;;
         --hostname) HOSTNAME_VAL="${2:-closure-os}"; shift 2 ;;
         --username) USERNAME_VAL="${2:-closure}"; shift 2 ;;
@@ -58,6 +62,10 @@ fi
 case "${MODE}" in
     full-disk|partition) ;;
     *) echo "Invalid --mode '${MODE}' (full-disk|partition)" >&2; exit 2 ;;
+esac
+case "${ROOT_FS}" in
+    btrfs|ext4) ;;
+    *) echo "Invalid --filesystem '${ROOT_FS}' (btrfs|ext4)" >&2; exit 2 ;;
 esac
 
 if [[ -z "${TARGET}" || ! -b "${TARGET}" ]]; then
@@ -129,14 +137,14 @@ fi
 
 BIOS_PART=""
 if [[ "${MODE}" == "full-disk" ]]; then
-    echo "[1/6] Partitioning ${DISK} (GPT: 2MiB bios_grub + 512MiB EFI ESP + ext4 CLOSURE_ROOT)..."
+    echo "[1/6] Partitioning ${DISK} (GPT: 2MiB bios_grub + 512MiB EFI ESP + ${ROOT_FS} CLOSURE_ROOT)..."
     wipefs -af "${DISK}" >/dev/null 2>&1 || true
     parted -s "${DISK}" mklabel gpt
     parted -s "${DISK}" mkpart biosboot 1MiB 3MiB
     parted -s "${DISK}" set 1 bios_grub on
     parted -s "${DISK}" mkpart ESP fat32 3MiB 515MiB
     parted -s "${DISK}" set 2 esp on
-    parted -s "${DISK}" mkpart primary ext4 515MiB 100%
+    parted -s "${DISK}" mkpart primary 515MiB 100%
     partprobe "${DISK}" 2>/dev/null || true
     udevadm settle 2>/dev/null || sleep 1
     BIOS_PART="$(part_name "${DISK}" 1)"
@@ -144,11 +152,15 @@ if [[ "${MODE}" == "full-disk" ]]; then
     ROOT_PART="$(part_name "${DISK}" 3)"
     mkfs.vfat -F32 -n CLOSURE_EFI "${EFI_PART}"
 else
-    echo "[1/6] Partition-only: formatting ${TARGET} (ext4 CLOSURE_ROOT); ESP ${EFI_OPT:-n/a} is reused without formatting..."
+    echo "[1/6] Partition-only: formatting ${TARGET} (${ROOT_FS} CLOSURE_ROOT); ESP ${EFI_OPT:-n/a} is reused without formatting..."
     ROOT_PART="${TARGET}"
     EFI_PART="${EFI_OPT}"
 fi
-mkfs.ext4 -F -L CLOSURE_ROOT "${ROOT_PART}"
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    mkfs.btrfs -f -L CLOSURE_ROOT "${ROOT_PART}"
+else
+    mkfs.ext4 -F -L CLOSURE_ROOT "${ROOT_PART}"
+fi
 
 MNT="/mnt/closure-install"
 cleanup_mnt() {
@@ -157,12 +169,28 @@ cleanup_mnt() {
         mountpoint -q "${MNT}/${d}" && umount -lf "${MNT}/${d}" 2>/dev/null || true
     done
     mountpoint -q "${MNT}/boot/efi" && umount -lf "${MNT}/boot/efi" 2>/dev/null || true
-    mountpoint -q "${MNT}" && umount -lf "${MNT}" 2>/dev/null || true
+    mountpoint -q "${MNT}" && umount -R -l "${MNT}" 2>/dev/null || true
 }
 trap cleanup_mnt EXIT
 
 mkdir -p "${MNT}"
-mount "${ROOT_PART}" "${MNT}"
+# subvolume -> directory; snapshots cover @ only, so logs, downloads and /home survive a rollback
+BTRFS_LAYOUT=("@:/" "@home:/home" "@snapshots:/.snapshots" "@log:/var/log" "@pkg:/var/cache/pacman/pkg" "@swap:/swap")
+BTRFS_OPTS="noatime,compress=zstd:1"
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    mount "${ROOT_PART}" "${MNT}"
+    for entry in "${BTRFS_LAYOUT[@]}"; do
+        btrfs subvolume create "${MNT}/${entry%%:*}"
+    done
+    umount "${MNT}"
+    for entry in "${BTRFS_LAYOUT[@]}"; do
+        dir="${entry#*:}"
+        mkdir -p "${MNT}${dir%/}"
+        mount -o "${BTRFS_OPTS},subvol=${entry%%:*}" "${ROOT_PART}" "${MNT}${dir%/}"
+    done
+else
+    mount "${ROOT_PART}" "${MNT}"
+fi
 if [[ -n "${EFI_PART}" ]]; then
     mkdir -p "${MNT}/boot/efi"
     mount "${EFI_PART}" "${MNT}/boot/efi"
@@ -171,6 +199,8 @@ fi
 echo "[2/6] Copying Arch Linux Minimal Closure OS root filesystem to ${ROOT_PART}..."
 if [[ -f /run/archiso/bootmnt/arch/x86_64/airootfs.sfs ]]; then
     unsquashfs -f -d "${MNT}" /run/archiso/bootmnt/arch/x86_64/airootfs.sfs
+elif [[ -f /run/archiso/copytoram/airootfs.sfs ]]; then
+    unsquashfs -f -d "${MNT}" /run/archiso/copytoram/airootfs.sfs
 elif [[ -d /run/archiso/airootfs ]]; then
     rsync -aHAX /run/archiso/airootfs/ "${MNT}/"
 else
@@ -181,14 +211,21 @@ else
         / "${MNT}/"
 fi
 
-# Copy linux-zen kernel & amd-ucode from ArchISO boot media into installed /boot
+# Kernels come from the copied system itself (/usr/lib/modules/<version>/vmlinuz), never from the boot
+# medium: with copytoram=y the medium is already unmounted and /boot inside the image is empty.
 mkdir -p "${MNT}/boot"
-for kfile in vmlinuz-linux-zen amd-ucode.img; do
-    if [[ -f "/run/archiso/bootmnt/arch/boot/x86_64/${kfile}" ]]; then
-        cp -a "/run/archiso/bootmnt/arch/boot/x86_64/${kfile}" "${MNT}/boot/${kfile}"
-    elif [[ -f "/run/archiso/bootmnt/arch/boot/${kfile}" ]]; then
-        cp -a "/run/archiso/bootmnt/arch/boot/${kfile}" "${MNT}/boot/${kfile}"
-    fi
+for pkgbase_file in "${MNT}"/usr/lib/modules/*/pkgbase; do
+    [[ -f "${pkgbase_file}" ]] || continue
+    install -Dm644 "$(dirname "${pkgbase_file}")/vmlinuz" "${MNT}/boot/vmlinuz-$(<"${pkgbase_file}")"
+done
+[[ -f "${MNT}/boot/vmlinuz-linux-zen" ]] || { echo "No linux-zen kernel in the system image; aborting." >&2; exit 1; }
+# Both vendors: the SSD may be booted on an Intel PC tomorrow
+for vendor in amd intel; do
+    for ucode in "/run/archiso/bootmnt/arch/boot/${vendor}-ucode.img" "${MNT}/usr/share/closure-os/boot/${vendor}-ucode.img"; do
+        if [[ -f "${ucode}" && ! -f "${MNT}/boot/${vendor}-ucode.img" ]]; then
+            cp "${ucode}" "${MNT}/boot/${vendor}-ucode.img"
+        fi
+    done
 done
 
 # Switch from ArchISO live mkinitcpio hooks & preset to persistent SSD mkinitcpio config
@@ -196,8 +233,16 @@ rm -f "${MNT}/etc/mkinitcpio.conf.d/archiso.conf"
 if [[ -f "${MNT}/etc/closure-os/mkinitcpio-installed.conf" ]]; then
     cp "${MNT}/etc/closure-os/mkinitcpio-installed.conf" "${MNT}/etc/mkinitcpio.conf"
 fi
-if [[ -f "${MNT}/etc/closure-os/linux-zen-installed.preset" ]]; then
-    cp "${MNT}/etc/closure-os/linux-zen-installed.preset" "${MNT}/etc/mkinitcpio.d/linux-zen.preset"
+for kernel in linux-zen linux-lts; do
+    if [[ -f "${MNT}/etc/closure-os/${kernel}-installed.preset" && -f "${MNT}/boot/vmlinuz-${kernel}" ]]; then
+        cp "${MNT}/etc/closure-os/${kernel}-installed.preset" "${MNT}/etc/mkinitcpio.d/${kernel}.preset"
+    else
+        rm -f "${MNT}/etc/mkinitcpio.d/${kernel}.preset"
+    fi
+done
+# lets GRUB boot a read-only snapshot from its "snapshots" submenu
+if [[ "${ROOT_FS}" == "btrfs" && -f "${MNT}/usr/lib/initcpio/install/grub-btrfs-overlayfs" ]]; then
+    sed -i 's/^\(HOOKS=(.*\) fsck)/\1 fsck grub-btrfs-overlayfs)/' "${MNT}/etc/mkinitcpio.conf"
 fi
 
 # Remove the live E2E drop-ins (serial and SDDM autologin) and mark the system as initialized
@@ -212,25 +257,33 @@ if [[ -d "${MNT}/usr/share/grub/themes/prts-crimson" ]]; then
     cp -a "${MNT}/usr/share/grub/themes/prts-crimson/." "${MNT}/boot/grub/themes/prts-crimson/"
 fi
 
-echo "[3/6] Creating 6GB SSD backup swapfile (priority 10, secondary to zram priority 100)..."
-fallocate -l 6G "${MNT}/swapfile"
-chmod 600 "${MNT}/swapfile"
-mkswap "${MNT}/swapfile"
+echo "[3/6] Creating 6GB backup swapfile (priority 10, secondary to zram priority 100)..."
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    SWAPFILE="/swap/swapfile"
+    btrfs filesystem mkswapfile --size 6g "${MNT}${SWAPFILE}"
+else
+    SWAPFILE="/swapfile"
+    fallocate -l 6G "${MNT}${SWAPFILE}"
+    chmod 600 "${MNT}${SWAPFILE}"
+    mkswap "${MNT}${SWAPFILE}"
+fi
 
 echo "[4/6] Writing /etc/fstab, hostname, user account, & initial profile..."
-if command -v genfstab >/dev/null 2>&1; then
-    genfstab -U "${MNT}" > "${MNT}/etc/fstab"
-    echo "/swapfile  none  swap  sw,pri=10  0 0" >> "${MNT}/etc/fstab"
-else
-    ROOT_UUID="$(blkid -s UUID -o value "${ROOT_PART}")"
-    {
-        echo "UUID=${ROOT_UUID}  /          ext4  defaults,noatime,discard  0 1"
-        if [[ -n "${EFI_PART}" ]]; then
-            echo "UUID=$(blkid -s UUID -o value "${EFI_PART}")   /boot/efi  vfat  umask=0077                0 1"
-        fi
-        echo "/swapfile          none       swap  sw,pri=10                 0 0"
-    } > "${MNT}/etc/fstab"
-fi
+ROOT_UUID="$(blkid -s UUID -o value "${ROOT_PART}")"
+{
+    if [[ "${ROOT_FS}" == "btrfs" ]]; then
+        # mounted by subvolume name (no subvolid), so a rollback that replaces @ keeps working
+        for entry in "${BTRFS_LAYOUT[@]}"; do
+            echo "UUID=${ROOT_UUID}  ${entry#*:}  btrfs  ${BTRFS_OPTS},subvol=/${entry%%:*}  0 0"
+        done
+    else
+        echo "UUID=${ROOT_UUID}  /  ext4  defaults,noatime  0 1"
+    fi
+    if [[ -n "${EFI_PART}" ]]; then
+        echo "UUID=$(blkid -s UUID -o value "${EFI_PART}")  /boot/efi  vfat  umask=0077  0 1"
+    fi
+    echo "${SWAPFILE}  none  swap  sw,pri=10  0 0"
+} > "${MNT}/etc/fstab"
 
 echo "${HOSTNAME_VAL}" > "${MNT}/etc/hostname"
 cat > "${MNT}/etc/hosts" <<HOSTS
@@ -250,6 +303,14 @@ GRUB_ID_ARGS="--bootloader-id=ClosureOS"
 OSPROBER="true"
 [[ "${MODE}" == "partition" ]] && OSPROBER="false"
 
+# used by the recovery boot entries written inside the chroot
+ROOTFLAGS=""
+BOOTDIR="/boot"
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    ROOTFLAGS="rootflags=subvol=@"
+    BOOTDIR="/@/boot"
+fi
+
 chroot "${MNT}" /bin/bash -e <<CHROOT_EOF
 locale-gen || true
 groupadd -f sshusers
@@ -260,6 +321,10 @@ else
 fi
 printf '%s:%s\n' "${USERNAME_VAL}" "${PASSWORD_VAL}" | chpasswd
 printf 'root:%s\n' "${PASSWORD_VAL}" | chpasswd
+
+# The passwordless sudo of the live session must not survive on an installed system
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/closure
+chmod 440 /etc/sudoers.d/closure
 
 # Ensure sshd_config loads Closure OS hardening drop-in & generate host keys
 if [[ -f /etc/ssh/sshd_config ]] && ! grep -Eq '^Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
@@ -298,7 +363,9 @@ set_grub() { # set_grub KEY VALUE
     fi
 }
 touch /etc/default/grub
-set_grub GRUB_CMDLINE_LINUX_DEFAULT '"quiet splash systemd.unified_cgroup_hierarchy=1 psi=1"'
+set_grub GRUB_CMDLINE_LINUX_DEFAULT '"quiet splash plymouth.ignore-serial-consoles systemd.unified_cgroup_hierarchy=1 psi=1"'
+# slow USB enclosures: maximum wait for the root disk, no delay when it is already there
+set_grub GRUB_CMDLINE_LINUX '"rootdelay=30"'
 set_grub GRUB_DISTRIBUTOR '"Closure OS"'
 set_grub GRUB_TIMEOUT 5
 set_grub GRUB_TIMEOUT_STYLE menu
@@ -308,16 +375,63 @@ set_grub GRUB_TERMINAL_OUTPUT gfxterm
 set_grub GRUB_THEME /boot/grub/themes/prts-crimson/theme.txt
 set_grub GRUB_DISABLE_OS_PROBER ${OSPROBER}
 
-mkinitcpio -P
-if [[ ${UEFI} -eq 1 ]]; then
-    grub-install --target=x86_64-efi --efi-directory=/boot/efi ${GRUB_ID_ARGS} --recheck
+# Update safety: snap-pac snapshots before and after every pacman transaction
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    template=/usr/share/snapper/config-templates/default
+    [[ -f "\${template}" ]] || template=/etc/snapper/config-templates/default
+    mkdir -p /etc/snapper/configs /etc/conf.d
+    cp "\${template}" /etc/snapper/configs/root
+    sed -i -e 's|^SUBVOLUME=.*|SUBVOLUME="/"|' -e 's|^ALLOW_GROUPS=.*|ALLOW_GROUPS="wheel"|' \
+        -e 's|^TIMELINE_CREATE=.*|TIMELINE_CREATE="no"|' -e 's|^NUMBER_LIMIT=.*|NUMBER_LIMIT="10"|' \
+        -e 's|^NUMBER_LIMIT_IMPORTANT=.*|NUMBER_LIMIT_IMPORTANT="5"|' /etc/snapper/configs/root
+    echo 'SNAPPER_CONFIGS="root"' > /etc/conf.d/snapper
+    chmod 750 /.snapshots
+    systemctl enable snapper-cleanup.timer grub-btrfsd.service || true
 fi
+set_grub GRUB_TOP_LEVEL /boot/vmlinuz-linux-zen
+
+# Register the Closure OS files with pacman, so later `closure-update` upgrades them in place (no reinstall)
+if compgen -G "/usr/share/closure-os/repo/*.pkg.tar.zst" >/dev/null; then
+    pacman -U --noconfirm --overwrite '*' /usr/share/closure-os/repo/*.pkg.tar.zst
+    mkdir -p /var/cache/closure-os/repo
+    cp /usr/share/closure-os/repo/* /var/cache/closure-os/repo/
+    sed -i 's|^Include = /etc/pacman.d/mirrorlist|Include = /etc/pacman.d/closure-mirrorlist|' /etc/pacman.conf
+    printf '\\n[closure-os]\\nSigLevel = Optional TrustAll\\nServer = file:///var/cache/closure-os/repo\\n' >> /etc/pacman.conf
+fi
+
+mkinitcpio -P
 if [[ "${MODE}" == "full-disk" ]]; then
+    # Portable disk: boot on UEFI and legacy BIOS PCs no matter how this installer was booted.
+    # --removable writes EFI/BOOT/BOOT*.EFI, which every firmware finds without an NVRAM entry.
+    grub-install --target=x86_64-efi --efi-directory=/boot/efi ${GRUB_ID_ARGS} --no-nvram --recheck
+    if [[ -d /usr/lib/grub/i386-efi ]]; then
+        grub-install --target=i386-efi --efi-directory=/boot/efi ${GRUB_ID_ARGS} --no-nvram || true
+    fi
     grub-install --target=i386-pc "${DISK}" || echo "BIOS GRUB not installed (bios_grub: ${BIOS_PART})"
-elif [[ ${UEFI} -eq 0 ]]; then
+elif [[ ${UEFI} -eq 1 ]]; then
+    grub-install --target=x86_64-efi --efi-directory=/boot/efi ${GRUB_ID_ARGS} --recheck
+else
     grub-install --target=i386-pc --force "${DISK}" || true
 fi
+
+# Recovery entries for a PC whose graphics misbehave with the defaults
+cat > /etc/grub.d/45_closure_recovery <<ENTRIES
+#!/bin/sh
+exec tail -n +3 \\\$0
+menuentry "Closure OS (safe graphics)" --class closure {
+    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+    linux ${BOOTDIR}/vmlinuz-linux-zen root=UUID=${ROOT_UUID} rw ${ROOTFLAGS} rootdelay=30 nomodeset
+    initrd ${BOOTDIR}/initramfs-linux-zen-fallback.img
+}
+menuentry "Closure OS (old Radeon Vulkan: HD 7000 / R7 / R9 200)" --class closure {
+    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+    linux ${BOOTDIR}/vmlinuz-linux-lts root=UUID=${ROOT_UUID} rw ${ROOTFLAGS} rootdelay=30 radeon.si_support=0 radeon.cik_support=0 amdgpu.si_support=1 amdgpu.cik_support=1
+    initrd ${BOOTDIR}/initramfs-linux-lts.img
+}
+ENTRIES
+chmod 755 /etc/grub.d/45_closure_recovery
 grub-mkconfig -o /boot/grub/grub.cfg
+grep -q vmlinuz-linux-zen /boot/grub/grub.cfg || { echo "GRUB menu has no Closure OS kernel; installation failed." >&2; exit 1; }
 CHROOT_EOF
 
 cleanup_mnt

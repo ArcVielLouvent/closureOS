@@ -5,6 +5,14 @@
 # Core Kernel (Linux-Zen 6.14+ with NTSYNC, cgroups v2, PSI), Live ArchISO, zram, & Firmware
 base
 linux-zen
+# Second kernel: a fallback boot entry when an update breaks the main one
+linux-lts
+# Btrfs snapshots around every update, bootable from GRUB
+btrfs-progs
+snapper
+snap-pac
+grub-btrfs
+inotify-tools
 linux-firmware
 amd-ucode
 mkinitcpio
@@ -95,6 +103,7 @@ bluez
 bluez-utils
 networkmanager
 iw
+wireless-regdb
 wpa_supplicant
 tlp
 tlp-rdw
@@ -118,6 +127,9 @@ vulkan-icd-loader
 lib32-vulkan-icd-loader
 vulkan-tools
 
+# Linux app formats beyond the Arch repositories (Flathub is added on first use)
+flatpak
+
 # E2E Diagnostics & Stress Validation Tools
 stress-ng
 procps-ng
@@ -125,3 +137,14 @@ pciutils
 usbutils
 jq
 util-linux
+
+# Portability: the installed SSD moves between PCs, so every common CPU, GPU and audio path ships
+intel-ucode
+vulkan-intel
+lib32-vulkan-intel
+vulkan-nouveau
+lib32-vulkan-nouveau
+vulkan-swrast
+lib32-vulkan-swrast
+intel-media-driver
+sof-firmware

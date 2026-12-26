@@ -2,7 +2,7 @@
 
 [window]
 padding = { x = 10, y = 10 }
-decorations = "none"
+decorations = "Full"
 opacity = 0.96
 
 [font]

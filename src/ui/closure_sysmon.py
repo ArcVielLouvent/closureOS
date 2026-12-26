@@ -44,11 +44,17 @@ def main() -> int:
     .pane-mon  { background-color: #0b0b0b; padding: 12px; }
     .title-mon { font-size: 13px; font-weight: bold; color: #ffffff; }
     .metric    { font-size: 12px; color: #d4d4d8; }
-    .prompt    { color: #22c55e; font-size: 13px; }
+    .prompt    { color: #ff1a3c; font-size: 13px; }
     """
     prov = Gtk.CssProvider()
     prov.load_from_data(css)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    # shared PRTS-Crimson widgets on top of the two-pane layout above
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from closure_gtk import apply_theme
+
+    GLib.set_prgname("closure-sysmon")
+    apply_theme()
 
     win = Gtk.Window(title="Closure OS — Terminal & System Monitor")
     win.set_default_size(680, 320)

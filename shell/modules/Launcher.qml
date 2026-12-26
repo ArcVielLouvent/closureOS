@@ -1,10 +1,12 @@
 // Closure OS — Launcher & Command Palette ">_" with 4 categories: Applications, Desktop, Settings, Programs.
 // Toggle: Super+Space  (qs -c prts ipc call launcher toggle)   Esc = close   Tab = switch category
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs
+import qs.widgets
 
 Scope {
     id: root
@@ -57,10 +59,9 @@ Scope {
             var src = category === 1 ? desktopEntries : settingsEntries;
             for (var j = 0; j < src.length; j++)
                 if (matches(src[j].label))
-                    out.push({ label: src[j].label, sub: "", cmd: src[j].cmd });
-        } else {
-            if (query.length > 0)
-                out.push({ label: "Run: " + query, sub: "sh -c  (.exe too, via Proton)", shell: query });
+                    out.push({ label: src[j].label, sub: "", cmd: src[j].cmd, icon: src[j].icon });
+        } else if (query.length > 0) {
+            out.push({ label: "Run: " + query, sub: "shell command (Windows .exe runs through Proton)", shell: query, icon: "terminal" });
         }
         results = out;
         selected = 0;
@@ -70,12 +71,15 @@ Scope {
         if (!item)
             return;
         UiState.launcherOpen = false;
-        if (item.entry)
-            item.entry.execute();
-        else if (item.cmd)
-            Quickshell.execDetached(item.cmd);
-        else if (item.shell)
-            Quickshell.execDetached(["sh", "-c", item.shell]);
+        if (item.entry) {
+            Apps.began(item.label);
+            var argv = Array.from(item.entry.command);
+            Apps.run(item.entry.runInTerminal ? ["alacritty", "-e"].concat(argv) : argv, item.entry.workingDirectory);
+        } else if (item.cmd) {
+            Apps.launch(item.label, item.cmd);
+        } else if (item.shell) {
+            Apps.run(["sh", "-c", item.shell]);
+        }
     }
 
     Variants {
@@ -85,71 +89,87 @@ Scope {
             id: win
             required property var modelData
             screen: modelData
-            visible: UiState.launcherOpen
+
+            property real shownness: UiState.launcherOpen ? 1 : 0
+            Behavior on shownness { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+            visible: shownness > 0.001
 
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
-            color: Theme.scrim
+            color: "transparent"
             focusable: true
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "closure-launcher"
+            WlrLayershell.keyboardFocus: UiState.launcherOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-            onVisibleChanged: {
-                if (visible) {
-                    root.query = "";
-                    root.category = 0;
-                    input.text = "";
-                    root.refresh();
-                    input.forceActiveFocus();
+            Connections {
+                target: UiState
+                function onLauncherOpenChanged() {
+                    if (UiState.launcherOpen) {
+                        root.category = 0;
+                        input.text = "";
+                        root.query = "";
+                        root.refresh();
+                        list.opening = true;
+                        input.forceActiveFocus();
+                    }
                 }
             }
 
-            MouseArea {
+            Rectangle {
                 anchors.fill: parent
-                onClicked: UiState.launcherOpen = false
+                color: Theme.scrim
+                opacity: win.shownness
+                MouseArea { anchors.fill: parent; onClicked: UiState.launcherOpen = false }
             }
 
-            Rectangle {
+            Frame {
                 id: panel
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.top
-                anchors.topMargin: parent.height * 0.14
-                width: Math.min(680, parent.width - 48)
-                height: Math.min(470, parent.height - panel.anchors.topMargin - 24)
-                color: Theme.charcoal
-                border.color: Theme.crimson
-                border.width: Theme.border
-
-                // corner accents
-                Rectangle { x: -1; y: -1; width: 36; height: 3; color: Theme.crimsonBright }
-                Rectangle { x: -1; y: -1; width: 3; height: 36; color: Theme.crimsonBright }
-                Rectangle { x: panel.width - 35; y: panel.height - 2; width: 36; height: 3; color: Theme.crimsonBright }
-                Rectangle { x: panel.width - 2; y: panel.height - 35; width: 3; height: 36; color: Theme.crimsonBright }
+                y: parent.height * 0.12 + (1 - win.shownness) * 26
+                width: Math.min(700, parent.width - 48)
+                height: Math.min(520, parent.height - parent.height * 0.12 - 24)
+                opacity: win.shownness
+                scale: 0.96 + 0.04 * win.shownness
+                fill: Theme.charcoal
+                strokeWidth: Theme.border
+                cutTopRight: 22
+                cutBottomLeft: 22
 
                 MouseArea { anchors.fill: parent }  // stop clicks from closing the panel
 
-                Column {
+                Item {
                     anchors.fill: parent
-                    anchors.margins: 18
-                    spacing: 12
+                    anchors.margins: 20
 
-                    // input row
+                    // header: pet mark and the search field
                     Rectangle {
+                        id: field
                         width: parent.width
-                        height: 46
-                        color: "#000000"
-                        border.color: Theme.crimson
+                        height: 48
+                        color: Theme.black
+                        border.color: input.activeFocus ? Theme.crimson : Theme.line
                         border.width: 1
 
-                        Text {
+                        Image {
+                            id: mark
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28; height: 28
+                            sourceSize.width: 56; sourceSize.height: 56
+                            source: Theme.iconDir + "closure-mark.svg"
+                            fillMode: Image.PreserveAspectFit
+                            rotation: typing.running ? -12 : 0
+                            Behavior on rotation { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 3 } }
+                            Timer { id: typing; interval: 220 }
+                        }
+                        Label {
                             id: prompt
-                            anchors.left: parent.left
-                            anchors.leftMargin: 14
+                            x: 50
                             anchors.verticalCenter: parent.verticalCenter
                             text: ">_"
                             color: Theme.crimsonBright
-                            font.family: Theme.mono
-                            font.pixelSize: Theme.fontLarge + 2
+                            font.pixelSize: Theme.fontLarge + 1
                             font.bold: true
                         }
                         TextInput {
@@ -160,12 +180,23 @@ Scope {
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.textPrimary
+                            selectionColor: Theme.crimson
                             font.family: Theme.mono
                             font.pixelSize: Theme.fontLarge
                             clip: true
                             selectByMouse: true
+                            cursorDelegate: Rectangle {
+                                width: 8
+                                color: Theme.crimsonBright
+                                opacity: 0.85
+                                visible: input.cursorVisible
+                            }
                             onTextChanged: {
+                                typing.restart();
+                                if (root.query === text)
+                                    return;
                                 root.query = text;
+                                list.opening = false;
                                 root.refresh();
                             }
                             Keys.onPressed: event => {
@@ -179,10 +210,8 @@ Scope {
                                     root.refresh();
                                 } else if (event.key === Qt.Key_Down) {
                                     root.selected = Math.min(root.results.length - 1, root.selected + 1);
-                                    list.positionViewAtIndex(Math.max(0, root.selected), ListView.Contain);
                                 } else if (event.key === Qt.Key_Up) {
                                     root.selected = Math.max(0, root.selected - 1);
-                                    list.positionViewAtIndex(Math.max(0, root.selected), ListView.Contain);
                                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                     root.run(root.results[root.selected]);
                                 } else {
@@ -191,120 +220,227 @@ Scope {
                                 event.accepted = true;
                             }
                         }
+                        Label {
+                            anchors.left: input.left
+                            anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: input.text.length === 0
+                            text: root.category === 3 ? "type a command" : "type to search"
+                            color: Theme.textDim
+                        }
                     }
 
-                    // category tabs
+                    // category tabs with a gliding underline
                     Row {
+                        id: tabs
+                        y: field.height + 12
                         spacing: 6
                         Repeater {
+                            id: tabRepeater
                             model: root.categories
-                            delegate: Rectangle {
+                            delegate: Press {
                                 id: tab
                                 required property string modelData
                                 required property int index
-                                readonly property bool active: root.category === index
                                 width: tabText.implicitWidth + 28
-                                height: 28
-                                color: active ? Theme.crimson : "transparent"
-                                border.color: active ? Theme.crimsonBright : Theme.line
-                                border.width: 1
-                                Text {
+                                height: 30
+                                rimHover: "transparent"
+                                onClicked: {
+                                    root.category = tab.index;
+                                    root.refresh();
+                                    input.forceActiveFocus();
+                                }
+                                Label {
                                     id: tabText
                                     anchors.centerIn: parent
                                     text: tab.modelData.toUpperCase()
-                                    color: tab.active ? Theme.textPrimary : Theme.textSecondary
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.fontSmall + 1
+                                    color: root.category === tab.index ? Theme.textPrimary : Theme.textDim
                                     font.letterSpacing: 1
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.category = tab.index;
-                                        root.refresh();
-                                        input.forceActiveFocus();
-                                    }
+                                    Behavior on color { ColorAnimation { duration: Theme.normal } }
                                 }
                             }
                         }
+                    }
+                    Rectangle { y: tabs.y + 33; width: parent.width; height: 1; color: Theme.line }
+                    Rectangle {
+                        readonly property var target: tabRepeater.count > root.category ? tabRepeater.itemAt(root.category) : null
+                        x: target ? target.x : 0
+                        y: tabs.y + 31
+                        width: target ? target.width : 0
+                        height: 3
+                        color: Theme.crimsonBright
+                        Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutBack } }
+                        Behavior on width { NumberAnimation { duration: Theme.normal } }
                     }
 
                     // results
                     ListView {
                         id: list
+                        property bool opening: true
+                        y: tabs.y + 44
                         width: parent.width
-                        height: parent.height - 46 - 28 - 24 - 24
+                        height: parent.height - y - 26
                         clip: true
                         model: root.results
+                        currentIndex: root.selected
                         boundsBehavior: Flickable.StopAtBounds
+                        highlightFollowsCurrentItem: true
+                        highlightMoveDuration: Theme.normal
+                        highlightMoveVelocity: -1
+                        // selected row: chamfered crimson plate that glides between entries
+                        highlight: Item {
+                            id: plate
+                            width: list.width
+                            height: 40
+                            Shape {
+                                anchors.fill: parent
+                                anchors.topMargin: 2
+                                anchors.bottomMargin: 2
+                                preferredRendererType: Shape.CurveRenderer
+                                ShapePath {
+                                    strokeColor: Theme.crimsonBright
+                                    strokeWidth: 1
+                                    fillGradient: LinearGradient {
+                                        x1: 0; y1: 0; x2: plate.width; y2: 0
+                                        GradientStop { position: 0.0; color: "#e6c10021" }
+                                        GradientStop { position: 0.55; color: "#8c7a0016" }
+                                        GradientStop { position: 1.0; color: "#267a0016" }
+                                    }
+                                    startX: 0; startY: 0
+                                    PathLine { x: plate.width - 12; y: 0 }
+                                    PathLine { x: plate.width - 1; y: 11 }
+                                    PathLine { x: plate.width - 1; y: 36 }
+                                    PathLine { x: 12; y: 36 }
+                                    PathLine { x: 0; y: 24 }
+                                    PathLine { x: 0; y: 0 }
+                                }
+                            }
+                            Rectangle { y: 2; width: 4; height: 22; color: Theme.textPrimary }
+                        }
+                        populate: Transition {
+                            id: rows
+                            SequentialAnimation {
+                                PropertyAction { property: "opacity"; value: 0 }
+                                PauseAnimation { duration: Math.min(9, rows.ViewTransition.index) * Theme.stagger / 2 }
+                                ParallelAnimation {
+                                    NumberAnimation { property: "opacity"; to: 1; duration: Theme.normal }
+                                    NumberAnimation { property: "x"; from: 22; to: 0; duration: Theme.normal; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
 
-                        delegate: Rectangle {
+                        delegate: Item {
                             id: row
                             required property var modelData
                             required property int index
                             readonly property bool current: root.selected === index
                             width: list.width
-                            height: 38
-                            color: current ? "#33e60026" : "transparent"
-                            border.color: current ? Theme.crimson : "transparent"
-                            border.width: 1
+                            height: 40
 
-                            Row {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                spacing: 10
+                            // dark tile keeps application icons readable on the crimson plate
+                            Rectangle {
+                                x: art.x - 5
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 34; height: 30
+                                color: "#a6000000"
+                                opacity: row.current ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+                            }
+                            Item {
+                                id: art
+                                x: 14
+                                width: 24; height: 24
+                                anchors.verticalCenter: parent.verticalCenter
+                                scale: row.current ? 1.14 : 1
+                                Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
+                                readonly property string themed: row.modelData.entry && row.modelData.entry.icon
+                                    ? Quickshell.iconPath(row.modelData.entry.icon, true) : ""
                                 Image {
-                                    visible: row.modelData.entry !== undefined && row.modelData.entry.icon.length > 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 22
-                                    height: 22
-                                    sourceSize.width: 22
-                                    sourceSize.height: 22
-                                    source: row.modelData.entry ? Quickshell.iconPath(row.modelData.entry.icon, true) : ""
+                                    anchors.fill: parent
+                                    visible: art.themed !== ""
+                                    sourceSize.width: 48; sourceSize.height: 48
+                                    source: art.themed
                                 }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: row.modelData.label
-                                    color: row.current ? Theme.textPrimary : "#d8d8d8"
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.fontBody + 1
-                                    elide: Text.ElideRight
-                                    width: Math.min(implicitWidth, row.width * 0.62)
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    visible: art.themed === "" && row.modelData.icon !== undefined
+                                    name: row.modelData.icon || ""
+                                    size: 20
                                 }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: row.modelData.sub
-                                    color: Theme.textSecondary
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.fontSmall
-                                    elide: Text.ElideRight
-                                    width: row.width * 0.3
+                                // letter tile when an application ships no icon
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: art.themed === "" && row.modelData.icon === undefined
+                                    color: Theme.crimsonDeep
+                                    Label { anchors.centerIn: parent; text: row.modelData.label.charAt(0).toUpperCase(); font.bold: true }
                                 }
+                            }
+                            Label {
+                                id: name
+                                x: row.current ? 58 : 52
+                                Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, row.width * 0.64)
+                                elide: Text.ElideRight
+                                text: row.modelData.label
+                                color: row.current ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: Theme.fontBody + 1
+                                font.bold: row.current
+                            }
+                            Label {
+                                anchors.right: parent.right
+                                anchors.rightMargin: row.current ? 34 : 14
+                                Behavior on anchors.rightMargin { NumberAnimation { duration: Theme.normal } }
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, row.width - 58 - name.width - 52)
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                                text: row.modelData.sub
+                                color: row.current ? Theme.textPrimary : Theme.textDim
+                            }
+                            Label {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: ">"
+                                font.bold: true
+                                color: Theme.crimsonBright
+                                opacity: row.current ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: Theme.normal } }
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onEntered: root.selected = row.index
+                                cursorShape: Qt.PointingHandCursor
+                                onPositionChanged: root.selected = row.index
                                 onClicked: root.run(row.modelData)
                             }
                         }
 
-                        Text {
+                        Column {
                             visible: root.results.length === 0
                             anchors.centerIn: parent
-                            text: root.category === 3 ? "Type a command and press Enter" : "No results"
-                            color: Theme.textSecondary
-                            font.family: Theme.mono
-                            font.pixelSize: Theme.fontBody
+                            spacing: 10
+                            Image {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 56; height: 56
+                                sourceSize.width: 112; sourceSize.height: 112
+                                source: Theme.iconDir + "closure-mark.svg"
+                                fillMode: Image.PreserveAspectFit
+                                opacity: 0.5
+                            }
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: root.category === 3 ? "Type a command and press Enter" : "Nothing here. Try another word."
+                                color: Theme.textSecondary
+                            }
                         }
                     }
 
-                    Text {
-                        text: "TAB category   ↑↓ select   ENTER run   ESC close"
-                        color: Theme.textSecondary
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.fontSmall
+                    Label {
+                        anchors.bottom: parent.bottom
+                        text: "TAB category     ↑↓ select     ENTER run     ESC close"
+                        color: Theme.textDim
                     }
                 }
             }
@@ -313,8 +449,8 @@ Scope {
 
     IpcHandler {
         target: "launcher"
-        function toggle(): void { UiState.launcherOpen = !UiState.launcherOpen; }
-        function open(): void { UiState.launcherOpen = true; }
+        function toggle(): void { UiState.toggle("launcherOpen"); }
+        function open(): void { if (!UiState.launcherOpen) UiState.toggle("launcherOpen"); }
         function close(): void { UiState.launcherOpen = false; }
     }
 }

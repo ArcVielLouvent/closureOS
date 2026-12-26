@@ -56,7 +56,7 @@
     <keybind key="W-e"><action name="Execute" command="pcmanfm" /></keybind>
     <keybind key="W-b"><action name="Execute" command="chromium" /></keybind>
     <keybind key="W-c"><action name="Execute" command="code" /></keybind>
-    <keybind key="W-i"><action name="Execute" command="python3 /usr/lib/closure-os/compat/closure_app_hub.py" /></keybind>
+    <keybind key="W-i"><action name="Execute" command="closure-control-hub" /></keybind>
     <keybind key="W-l"><action name="Execute" command="swaylock -f -C /etc/closure-os/labwc/swaylock.conf" /></keybind>
     <keybind key="W-Escape"><action name="Execute" command="qs -c prts ipc call power toggle" /></keybind>
     <keybind key="Print"><action name="Execute" command="sh -c 'grim -g &quot;$(slurp)&quot; - | wl-copy'" /></keybind>
@@ -87,11 +87,11 @@
     <keybind key="W-C-Right"><action name="GoToDesktop" to="right" wrap="yes" /><action name="Execute" command="closure-ws next" /></keybind>
 
     <!-- Hardware: volume, brightness -->
-    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+" /></keybind>
-    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" /></keybind>
-    <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" /></keybind>
-    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="brightnessctl set 5%+" /></keybind>
-    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="brightnessctl set 5%-" /></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="closure-media volume up" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="closure-media volume down" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="closure-media volume mute" /></keybind>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="closure-media brightness up" /></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="closure-media brightness down" /></keybind>
   </keyboard>
 
   <mouse>
