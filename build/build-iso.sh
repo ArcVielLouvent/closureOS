@@ -534,10 +534,11 @@ fi
 if [[ -n "${CLOSURE_PIN}" ]]; then
     log "Pinning packages to the Arch Linux Archive snapshot ${CLOSURE_PIN}"
     # CacheServer serves package files only (never databases): the snapshot still decides every
-    # version, while the CDN delivers the files and the slow archive is the fallback for old ones.
+    # version, while the Arch mirrors deliver the files and the slow archive is the fallback for old ones.
+    # No caching CDN (fastly) here: it can still serve a superseded package whose .sig is already gone,
+    # and pacman fetches the .sig from the same server as the package, without fallback.
     cat > "${WORK_DIR}/mirrorlist" <<EOF
 CacheServer = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
-CacheServer = https://fastly.mirror.pkgbuild.com/\$repo/os/\$arch
 Server = https://archive.archlinux.org/repos/${CLOSURE_PIN}/\$repo/os/\$arch
 EOF
     sed -i "s|^Include = /etc/pacman.d/mirrorlist|Include = ${WORK_DIR}/mirrorlist|" "${PROFILE_DIR}/pacman.conf"
@@ -579,6 +580,8 @@ for attempt in 1 2 3; do
     log "mkarchiso failed (attempt ${attempt}); retrying in 60 s"
     sleep 60
     rm -rf "${MKARCHISO_WORK}"
+    # retry from the pinned archive only, in case a cache server is the broken one
+    if [[ -f "${WORK_DIR}/mirrorlist" ]]; then sed -i '/^CacheServer/d' "${WORK_DIR}/mirrorlist"; fi
 done
 
 BUILT_ISO="$(ls -1t "${OUT_DIR}"/closure-os-*.iso | head -n1)"

@@ -69,7 +69,8 @@ class Split(unittest.TestCase):
             lines = (out / "mirrorlist/etc/pacman.d/closure-mirrorlist").read_text().splitlines()
         servers = [line for line in lines if line.startswith("Server")]
         self.assertEqual(servers, ["Server = https://archive.archlinux.org/repos/2026/12/23/$repo/os/$arch"])
-        self.assertTrue([line for line in lines if line.startswith("CacheServer")])
+        caches = [line for line in lines if line.startswith("CacheServer")]
+        self.assertEqual(caches, ["CacheServer = https://geo.mirror.pkgbuild.com/$repo/os/$arch"])
 
     def test_closure_files_have_an_owner(self):
         self.assertEqual(split.owner("usr/lib/closure-os/compat/closure_gpu.py"), "core")
