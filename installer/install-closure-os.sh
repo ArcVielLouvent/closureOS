@@ -396,6 +396,7 @@ if compgen -G "/usr/share/closure-os/repo/*.pkg.tar.zst" >/dev/null; then
     mkdir -p /var/cache/closure-os/repo
     cp /usr/share/closure-os/repo/* /var/cache/closure-os/repo/
     sed -i 's|^Include = /etc/pacman.d/mirrorlist|Include = /etc/pacman.d/closure-mirrorlist|' /etc/pacman.conf
+    sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf  # the Arch archive can be slow
     printf '\\n[closure-os]\\nSigLevel = Optional TrustAll\\nServer = file:///var/cache/closure-os/repo\\n' >> /etc/pacman.conf
 fi
 
