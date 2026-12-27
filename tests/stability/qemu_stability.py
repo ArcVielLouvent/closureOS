@@ -62,12 +62,24 @@ SHUTDOWN_TRACE = ("dmesg -n 8; echo Y > /sys/module/kernel/parameters/initcall_d
                   "echo 1 > /proc/sys/kernel/sysrq; echo on > /proc/sys/kernel/printk_devkmsg; "
                   "systemctl log-target kmsg")
 
+# Waking a QEMU q35 machine from S3 resets the chipset, and SeaBIOS does not set the ACPI registers of the
+# ICH9 LPC bridge (PMBASE 0x40, ACPI_CNTL 0x44) up again. Real firmware does. Without them every later
+# suspend returns at once and the final poweroff ends in "Attempted to kill init".
+LPC_CONFIG = "/sys/bus/pci/devices/0000:00:1f.0/config"
+PM_FILE = "/run/closure-pm-registers"
+PM_SAVE = f"dd if={LPC_CONFIG} of={PM_FILE} bs=1 skip=64 count=8 2>/dev/null"
+PM_KEPT = f'[ "$(od -An -tx1 -j64 -N8 {LPC_CONFIG})" = "$(od -An -tx1 {PM_FILE})" ]'
+PM_RESTORE = f"dd if={PM_FILE} of={LPC_CONFIG} bs=1 seek=64 count=8 conv=notrunc 2>/dev/null"
+RTC_SECONDS = "cat /sys/class/rtc/rtc0/since_epoch"
+
 
 # QEMU's "vmware-svga" is only a partial emulation that the vmwgfx driver may not drive. The machine is still
 # booted and reported, but its desktop result does not block a release.
 OBSERVED_ONLY = {("bios-nvme-oldcpu", name) for name in (
     "labwc session running", "shell running", "wallpaper process running",
     "shell still running after 20 s", "shell restarts after being killed")}
+FIRMWARE_CHECK = "firmware restores the power-management registers after resume"
+OBSERVED_ONLY.add(("faults", FIRMWARE_CHECK))
 
 
 def record(scenario: str, name: str, ok: bool, detail: str = "") -> None:
@@ -420,12 +432,7 @@ def faults(base: Path, work: Path, art: Path, soak_seconds: int) -> None:
             record("faults", f"USB stick yanked while writing (#{cycle})", "alive" in out, out)
             g.qmp.execute("blockdev-del", {"node-name": f"stick{cycle}"})
 
-        for cycle in range(1, 6):
-            g.run("(sleep 2; rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; echo wake-rc=$? >> /tmp/wake.log) &", 30)
-            time.sleep(30 if KVM else 90)
-            rc, out = g.run("tail -2 /tmp/wake.log; systemctl is-active sddm", 90)
-            record("faults", f"suspend and resume #{cycle}", "wake-rc=0" in out and "active" in out, out)
-            g.run("rm -f /tmp/wake.log", 30)
+        suspend_cycles(g)
         g.screenshot("after-faults")
         clean = g.poweroff(trace=True)
         record("faults", "clean shutdown after all faults", clean, g.poweroff_note)
@@ -433,6 +440,30 @@ def faults(base: Path, work: Path, art: Path, soak_seconds: int) -> None:
             shutdown_journal(disk, work, art)
     finally:
         g.kill()
+
+
+def suspend_cycles(g: Guest, count: int = 5, wait: Optional[int] = None) -> None:
+    """Suspends to RAM several times. A cycle only passes if the real-time clock shows the machine slept."""
+    g.run(PM_SAVE, 30)
+    lost = []
+    for cycle in range(1, count + 1):
+        g.run(f"(sleep 2; a=$({RTC_SECONDS}); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; "
+              f"b=$({RTC_SECONDS}); {PM_KEPT} && pm=kept || pm=lost; {PM_RESTORE}; "
+              f"echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log) &", 30)
+        time.sleep(wait if wait is not None else (30 if KVM else 90))
+        for _ in range(3):  # characters typed while the machine still sleeps are lost, so ask again
+            _, out = g.run("tail -2 /tmp/wake.log; systemctl is-active sddm", 90)
+            if re.search(r"wake-rc=\d", out):  # the shell's job notice repeats the command text
+                break
+            time.sleep(10 if wait is None else wait)
+        m = re.search(r"wake-rc=0 slept=(\d+) pm=(kept|lost)", out)
+        ok = bool(m) and int(m.group(1)) >= 5 and bool(re.search(r"(?m)^active\s*$", out))
+        record("faults", f"suspend and resume #{cycle}", ok, out)
+        if m and m.group(2) == "lost":
+            lost.append(cycle)
+        g.run("rm -f /tmp/wake.log", 30)
+    record("faults", FIRMWARE_CHECK, not lost,
+           f"registers lost in cycles {lost}; the harness wrote them back, as real firmware would")
 
 
 def shutdown_journal(disk: Path, work: Path, art: Path) -> None:
