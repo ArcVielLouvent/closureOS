@@ -146,7 +146,6 @@ for unit in \
     systemd-resolved.service \
     sshd.service \
     reflector.service \
-    pacman-init.service \
     livecd-talk.service \
     choose-mirror.service \
     cloud-init-local.service \
@@ -183,6 +182,26 @@ echo "LANG=en_US.UTF-8" > "${AIROOTFS}/etc/locale.conf"
 
 # 2. Static overlay from archiso/airootfs (plymouth, mkinitcpio, SDDM conf, display-manager symlink)
 cp -a "${REPO_ROOT}/archiso/airootfs/." "${AIROOTFS}/"
+
+# Releng leftovers that break a real machine: a second DHCP client next to NetworkManager, a boot that never
+# finishes without a network time server, and dangling VM units that abort systemd's first-boot preset run.
+UNIT_DIR="${AIROOTFS}/etc/systemd/system"
+rm -f "${UNIT_DIR}"/*.wants/systemd-networkd*.service "${UNIT_DIR}"/*.wants/systemd-networkd*.socket \
+      "${UNIT_DIR}"/*.wants/systemd-time-wait-sync.service \
+      "${UNIT_DIR}"/*.wants/{ModemManager,vboxservice,vmtoolsd,vmware-vmblock-fuse,hv_fcopy_daemon,hv_kvp_daemon,hv_vss_daemon}.service \
+      "${UNIT_DIR}/dbus-org.freedesktop.network1.service" \
+      "${UNIT_DIR}/dbus-org.freedesktop.ModemManager1.service" \
+      "${AIROOTFS}"/etc/systemd/network/20-{ethernet,wlan,wwan}.network
+# A first boot enables everything the vendor presets list, so say no here as well
+mkdir -p "${AIROOTFS}/etc/systemd/system-preset"
+cat > "${AIROOTFS}/etc/systemd/system-preset/00-closure.preset" <<'EOF'
+disable systemd-networkd.service
+disable systemd-networkd.socket
+disable systemd-networkd-wait-online.service
+disable systemd-time-wait-sync.service
+disable systemd-homed.service
+enable systemd-resolved.service
+EOF
 
 # 3. PRTS-Crimson assets and themes (wallpapers, Closure sprites, icons, Plymouth, SDDM, labwc, Quickshell)
 SHARE="${AIROOTFS}/usr/share/closure-os"

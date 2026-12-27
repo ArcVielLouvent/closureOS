@@ -98,6 +98,14 @@ def health() -> None:
     check("fallback UEFI loader on disk", Path("/boot/efi/EFI/BOOT/BOOTX64.EFI").exists())
     check("live-session passwordless sudo removed", "NOPASSWD" not in run("cat /etc/sudoers.d/* /etc/sudoers | grep -v '^[[:space:]]*#'").stdout)
     check("root is btrfs with rollback snapshots", run("snapper -c root list").returncode == 0)
+    keys = run("pacman-key --list-keys 2>/dev/null | grep -c '^pub'").stdout.strip()
+    check("pacman keyring can verify packages", keys.isdigit() and int(keys) > 0, keys)
+    check("only NetworkManager configures the network",
+          run("systemctl is-active systemd-networkd").stdout.strip() != "active")
+    check("boot does not wait for a network time server",
+          run("systemctl is-enabled systemd-time-wait-sync.service").stdout.strip() != "enabled")
+    logind = run("systemd-analyze cat-config systemd/logind.conf | grep -v '^[[:space:]]*#'").stdout
+    check("closing the lid suspends", "HandleLidSwitch=ignore" not in logind, logind)
     kernel_clean()
 
 

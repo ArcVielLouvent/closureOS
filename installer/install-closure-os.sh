@@ -326,6 +326,14 @@ printf 'root:%s\n' "${PASSWORD_VAL}" | chpasswd
 printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/closure
 chmod 440 /etc/sudoers.d/closure
 
+# Live-ISO settings must not survive either: it ignores the lid and suspend keys, and keeps the pacman
+# keyring in RAM. This machine gets a keyring of its own, or pacman rejects every repository package.
+rm -f /etc/systemd/logind.conf.d/do-not-suspend.conf
+rm -f /etc/systemd/system/etc-pacman.d-gnupg.mount /etc/systemd/system/pacman-init.service /etc/systemd/system/multi-user.target.wants/pacman-init.service /etc/systemd/system/sound.target.wants/livecd-alsa-unmuter.service
+pacman-key --init
+pacman-key --populate archlinux
+gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
+
 # Ensure sshd_config loads Closure OS hardening drop-in & generate host keys
 if [[ -f /etc/ssh/sshd_config ]] && ! grep -Eq '^Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
     sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
