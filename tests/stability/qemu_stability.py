@@ -47,13 +47,20 @@ MACHINES: Dict[str, Tuple[str, str, str, str, str, int, str]] = {
     "uefi-usb": ("uefi", "usb", "virtio", "host", "e1000e", 4096, "intel-hda"),
     "bios-usb-lowram": ("bios", "usb", "std", "Nehalem", "rtl8139", 2048, "usb-audio"),
     "uefi-sata": ("uefi", "sata", "qxl", "EPYC", "e1000", 4096, "intel-hda"),
-    "bios-nvme-oldcpu": ("bios", "nvme", "vmware", "qemu64", "virtio-net-pci", 3072, "AC97"),
+    # below 2816 MB: with RAM above 4 GiB SeaBIOS puts the NVMe registers where its own driver cannot reach them
+    "bios-nvme-oldcpu": ("bios", "nvme", "vmware", "qemu64", "virtio-net-pci", 2560, "AC97"),
 }
 
 report: List[Dict[str, Any]] = []
 
-# SeaBIOS writes this to its debug port only when it has started a disk's boot sector
-BIOS_STARTED_DISK = "Booting from 0000:7c00"
+# A shutdown that hangs after journald has stopped leaves no log. The disk under investigation therefore gets the
+# serial port as an extra kernel console (tty0 stays /dev/console), and right before poweroff the log level is
+# raised: systemd-shutdown's steps and every driver's shutdown call (initcall_debug) then reach the serial log.
+SERIAL_CONSOLE = ("sed -i '/^[[:space:]]*linux[[:space:]]/ s/$/ console=ttyS0,115200 console=tty0/' "
+                  "/boot/grub/grub.cfg && sync")
+SHUTDOWN_TRACE = ("dmesg -n 8; echo Y > /sys/module/kernel/parameters/initcall_debug; "
+                  "echo 1 > /proc/sys/kernel/sysrq; echo on > /proc/sys/kernel/printk_devkmsg; "
+                  "systemctl log-target kmsg")
 
 
 # QEMU's "vmware-svga" is only a partial emulation that the vmwgfx driver may not drive. The machine is still
@@ -61,10 +68,6 @@ BIOS_STARTED_DISK = "Booting from 0000:7c00"
 OBSERVED_ONLY = {("bios-nvme-oldcpu", name) for name in (
     "labwc session running", "shell running", "wallpaper process running",
     "shell still running after 20 s", "shell restarts after being killed")}
-
-
-FIRMWARE_CHECK = "firmware started the disk on the first power-on"
-OBSERVED_ONLY.add(("bios-nvme-oldcpu", FIRMWARE_CHECK))
 
 
 def record(scenario: str, name: str, ok: bool, detail: str = "") -> None:
@@ -220,11 +223,12 @@ class Guest:
         shots.mkdir(exist_ok=True)
         self.qmp.screendump(shots / f"{self.name}-{label}.ppm", shots / f"{self.name}-{label}.png", quiet_if_closed=True)
 
-    def poweroff(self) -> bool:
+    def poweroff(self, trace: bool = False) -> bool:
         """Clean means QEMU exited by itself within the limit. It is watched longer to tell slow from hung."""
         limit, started = (120 if KVM else 600), time.time()
         try:
-            self.ser.sendall(b"\nsystemctl poweroff\n")
+            command = f"{SHUTDOWN_TRACE}; systemctl poweroff" if trace else "systemctl poweroff"
+            self.ser.sendall(f"\n{command}\n".encode())
             deadline = started + limit * 2.5
             while self.proc.poll() is None and time.time() < deadline:
                 self.read_until(r"(?!x)x", 2)  # keep draining so the guest never blocks on its console
@@ -235,8 +239,23 @@ class Guest:
         clean = self.proc.poll() == 0 and took <= limit
         if not clean and self.proc.poll() is None:
             self.screenshot("shutdown-hung")
+            self.hang_report()
         self.kill()
         return clean
+
+    def hang_report(self) -> None:
+        """Where the CPUs are, plus (SysRq) the blocked tasks and a backtrace of every CPU on the serial log."""
+        lines = []
+        try:
+            lines.append(f"query-status: {self.qmp.execute('query-status')}")
+            registers = self.qmp.execute("human-monitor-command", {"command-line": "info registers -a"})
+            lines.append(str(registers.get("return", registers)))
+            for key in ("w", "l"):
+                self.key("alt", "sysrq", key)
+                self.read_until(r"(?!x)x", 10)
+        except (OSError, ValueError) as exc:
+            lines.append(f"monitor: {exc}")
+        (self.art / f"{self.name}.hang.log").write_text("\n".join(lines), encoding="utf-8")
 
     def kill(self) -> None:
         """Power cord pulled: no shutdown, guest memory is gone."""
@@ -287,26 +306,9 @@ def install(iso: Path, work: Path, art: Path) -> Path:
     return disk
 
 
-def firmware_skipped_disk(bios_log: Path) -> bool:
-    """True only when there is a SeaBIOS log and it shows that no disk was ever started."""
-    text = bios_log.read_text(errors="ignore") if bios_log.exists() else ""
-    return bool(text) and BIOS_STARTED_DISK not in text
-
-
 def boot(name: str, disk: Path, work: Path, art: Path, **hw: Any) -> Guest:
     g = Guest(name, work, art, disk=disk, **hw)
-    try:
-        g.wait_shell()
-    except RuntimeError:
-        g.kill()
-        # SeaBIOS now and then does not bring up QEMU's NVMe controller, so the OS is never reached.
-        # One more power-on, reported as a warning; a disk that cannot boot fails again.
-        if hw.get("bus") != "nvme" or not firmware_skipped_disk(g.bios_log):
-            raise
-        record(name, FIRMWARE_CHECK, False, "SeaBIOS never started the disk; powering on once more")
-        shutil.copy(g.bios_log, art / f"{name}.seabios-first-try.log")
-        g = Guest(name, work, art, disk=disk, **hw)
-        g.wait_shell()
+    g.wait_shell()
     return g
 
 
@@ -379,8 +381,15 @@ def faults(base: Path, work: Path, art: Path, soak_seconds: int) -> None:
         fh.truncate(256 * 1024 * 1024)
     extra = ["-drive", f"if=none,id=bad,format=raw,file=blkdebug:{conf}:{bad}",
              "-device", "virtio-blk-pci,drive=bad,serial=BADDISK"]
-    g = boot("faults", overlay(base, work, "faults"), work, art, firmware="bios", bus="usb", extra=extra)
+    disk = overlay(base, work, "faults")
+    g = boot("faults", disk, work, art, firmware="bios", bus="usb")
     try:
+        g.run(SERIAL_CONSOLE, 60)
+        g.poweroff()
+        g = boot("faults", disk, work, art, firmware="bios", bus="usb", extra=extra)
+        _, cmdline = g.run("cat /proc/cmdline", 60)
+        record("faults", "serial console attached for the shutdown trace", "console=ttyS0" in cmdline, cmdline)
+        g.run("dmesg -n 1", 30)  # until the poweroff, keep kernel errors out of the test dialogue on that port
         g.login()
         g.checks("concurrency")
         g.checks(f"stress {soak_seconds}", soak_seconds + 300, "load test")
@@ -418,10 +427,10 @@ def faults(base: Path, work: Path, art: Path, soak_seconds: int) -> None:
             record("faults", f"suspend and resume #{cycle}", "wake-rc=0" in out and "active" in out, out)
             g.run("rm -f /tmp/wake.log", 30)
         g.screenshot("after-faults")
-        clean = g.poweroff()
+        clean = g.poweroff(trace=True)
         record("faults", "clean shutdown after all faults", clean, g.poweroff_note)
         if not clean:
-            shutdown_journal(work / "faults.qcow2", work, art)
+            shutdown_journal(disk, work, art)
     finally:
         g.kill()
 
