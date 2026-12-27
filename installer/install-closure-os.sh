@@ -390,7 +390,8 @@ if [[ "${ROOT_FS}" == "btrfs" ]]; then
 fi
 set_grub GRUB_TOP_LEVEL /boot/vmlinuz-linux-zen
 
-# Register the Closure OS files with pacman, so later `closure-update` upgrades them in place (no reinstall)
+# Register the Closure OS files with pacman, so later closure-update runs upgrade them in place (no reinstall).
+# No backticks in this heredoc: it is unquoted, so bash would run them on the live system.
 if compgen -G "/usr/share/closure-os/repo/*.pkg.tar.zst" >/dev/null; then
     pacman -U --noconfirm --overwrite '*' /usr/share/closure-os/repo/*.pkg.tar.zst
     mkdir -p /var/cache/closure-os/repo

@@ -598,8 +598,12 @@ fi
     du -xm --max-depth=3 "${MKARCHISO_WORK}/x86_64/airootfs/usr" | sort -rn | awk 'NR<=40'
     echo "== Largest packages (installed MB)"
     pacman --root "${MKARCHISO_WORK}/x86_64/airootfs" --dbpath "${MKARCHISO_WORK}/x86_64/airootfs/var/lib/pacman" -Qi |
-        awk -F': +' '/^Name/{n=$2} /^Installed Size/{split($2,a," "); m=a[2]=="GiB"?1024:(a[2]=="KiB"?1/1024:1); printf "%.1f %s\n", a[1]*m, n}' |
+        awk -F': +' '/^Name/{n=$2} /^Installed Size/{split($2,a," "); m=a[2]=="GiB"?1024:(a[2]=="MiB"?1:(a[2]=="KiB"?1/1024:1/1048576)); printf "%.1f %s\n", a[1]*m, n}' |
         sort -rn | awk 'NR<=50'
+    echo "== Inside the biggest trees (MB)"
+    (cd "${MKARCHISO_WORK}/x86_64/airootfs/usr/lib" &&
+        du -sm code/extensions/* code/node_modules.asar.unpacked/*/* firmware/* modules/*/kernel/drivers/* 2>/dev/null |
+        sort -rn | awk 'NR<=60')
 } > "${OUT_DIR}/size-report.txt" 2>&1 || echo "size report incomplete" >&2
 
 (
