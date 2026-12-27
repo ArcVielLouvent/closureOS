@@ -416,11 +416,17 @@ else
     grub-install --target=i386-pc --force "${DISK}" || true
 fi
 
-# Recovery entries for a PC whose graphics misbehave with the defaults
+# Recovery entries for a PC whose graphics misbehave with the defaults. Safe graphics loads no GPU driver,
+# so GRUB has to set a video mode (gfxpayload) or Linux gets a text console and no desktop can start.
+# The live medium keeps its journal in RAM; an installed system must keep logs across reboots.
+rm -f /etc/systemd/journald.conf.d/volatile-storage.conf
+mkdir -p /var/log/journal
 cat > /etc/grub.d/45_closure_recovery <<ENTRIES
 #!/bin/sh
 exec tail -n +3 \\\$0
 menuentry "Closure OS (safe graphics)" --class closure {
+    load_video
+    set gfxpayload=1024x768x32,1024x768,auto
     search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
     linux ${BOOTDIR}/vmlinuz-linux-zen root=UUID=${ROOT_UUID} rw ${ROOTFLAGS} rootdelay=30 nomodeset
     initrd ${BOOTDIR}/initramfs-linux-zen-fallback.img

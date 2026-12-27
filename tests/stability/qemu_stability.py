@@ -52,12 +52,19 @@ MACHINES: Dict[str, Tuple[str, str, str, str, str, int, str]] = {
 
 report: List[Dict[str, Any]] = []
 
+# SeaBIOS writes this to its debug port only when it has started a disk's boot sector
+BIOS_STARTED_DISK = "Booting from 0000:7c00"
+
 
 # QEMU's "vmware-svga" is only a partial emulation that the vmwgfx driver may not drive. The machine is still
 # booted and reported, but its desktop result does not block a release.
 OBSERVED_ONLY = {("bios-nvme-oldcpu", name) for name in (
     "labwc session running", "shell running", "wallpaper process running",
     "shell still running after 20 s", "shell restarts after being killed")}
+
+
+FIRMWARE_CHECK = "firmware started the disk on the first power-on"
+OBSERVED_ONLY.add(("bios-nvme-oldcpu", FIRMWARE_CHECK))
 
 
 def record(scenario: str, name: str, ok: bool, detail: str = "") -> None:
@@ -110,6 +117,11 @@ class Guest:
             cmd += ["-drive", f"if=none,id=cd,file={iso},format=raw,readonly=on,media=cdrom",
                     "-device", "ide-cd,drive=cd,bootindex=1"]
         cmd += ["-qmp", f"unix:{self.qmp_path},server,nowait", "-serial", f"unix:{self.ser_path},server,nowait"]
+        self.bios_log = art / f"{name}.seabios.log"
+        if firmware == "bios":
+            self.bios_log.unlink(missing_ok=True)
+            cmd += ["-chardev", f"file,id=seabios,path={self.bios_log}",
+                    "-device", "isa-debugcon,iobase=0x402,chardev=seabios"]
         cmd += extra or []
         if paused:
             cmd += ["-S"]
@@ -209,14 +221,18 @@ class Guest:
         self.qmp.screendump(shots / f"{self.name}-{label}.ppm", shots / f"{self.name}-{label}.png", quiet_if_closed=True)
 
     def poweroff(self) -> bool:
+        """Clean means QEMU exited by itself within the limit. It is watched longer to tell slow from hung."""
+        limit, started = (120 if KVM else 600), time.time()
         try:
             self.ser.sendall(b"\nsystemctl poweroff\n")
-            deadline = time.time() + (120 if KVM else 600)
+            deadline = started + limit * 2.5
             while self.proc.poll() is None and time.time() < deadline:
                 self.read_until(r"(?!x)x", 2)  # keep draining so the guest never blocks on its console
         except OSError:
             pass
-        clean = self.proc.poll() == 0
+        took = time.time() - started
+        self.poweroff_note = f"exit={self.proc.poll()} after {took:.0f}s (limit {limit}s)"
+        clean = self.proc.poll() == 0 and took <= limit
         if not clean and self.proc.poll() is None:
             self.screenshot("shutdown-hung")
         self.kill()
@@ -271,9 +287,26 @@ def install(iso: Path, work: Path, art: Path) -> Path:
     return disk
 
 
+def firmware_skipped_disk(bios_log: Path) -> bool:
+    """True only when there is a SeaBIOS log and it shows that no disk was ever started."""
+    text = bios_log.read_text(errors="ignore") if bios_log.exists() else ""
+    return bool(text) and BIOS_STARTED_DISK not in text
+
+
 def boot(name: str, disk: Path, work: Path, art: Path, **hw: Any) -> Guest:
     g = Guest(name, work, art, disk=disk, **hw)
-    g.wait_shell()
+    try:
+        g.wait_shell()
+    except RuntimeError:
+        g.kill()
+        # SeaBIOS now and then does not bring up QEMU's NVMe controller, so the OS is never reached.
+        # One more power-on, reported as a warning; a disk that cannot boot fails again.
+        if hw.get("bus") != "nvme" or not firmware_skipped_disk(g.bios_log):
+            raise
+        record(name, FIRMWARE_CHECK, False, "SeaBIOS never started the disk; powering on once more")
+        shutil.copy(g.bios_log, art / f"{name}.seabios-first-try.log")
+        g = Guest(name, work, art, disk=disk, **hw)
+        g.wait_shell()
     return g
 
 
@@ -386,7 +419,19 @@ def faults(base: Path, work: Path, art: Path, soak_seconds: int) -> None:
             g.run("rm -f /tmp/wake.log", 30)
         g.screenshot("after-faults")
         clean = g.poweroff()
-        record("faults", "clean shutdown after all faults", clean)
+        record("faults", "clean shutdown after all faults", clean, g.poweroff_note)
+        if not clean:
+            shutdown_journal(work / "faults.qcow2", work, art)
+    finally:
+        g.kill()
+
+
+def shutdown_journal(disk: Path, work: Path, art: Path) -> None:
+    """Boots the same disk again and saves what the previous boot logged while shutting down."""
+    g = boot("faults-after", disk, work, art, firmware="bios", bus="usb")
+    try:
+        _, out = g.run("journalctl --list-boots --no-pager; journalctl -b -1 -n 300 --no-pager -o short-monotonic", 180)
+        (art / "faults-shutdown.diag.log").write_text(out)
     finally:
         g.kill()
 
