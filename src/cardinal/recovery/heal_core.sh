@@ -171,7 +171,8 @@ case "${FAULT_TYPE}" in
                     if command -v udevadm >/dev/null 2>&1 && [[ -d /run/udev ]]; then
                         udevadm trigger --action=change >/dev/null 2>&1 || true
                     fi
-                    echo "[CARDINAL-HEAL] Triggered non-disruptive udev rebind for active core driver: ${TARGET}"
+                    echo "[CARDINAL-HEAL] Rechecked active core driver ${TARGET} (it is never unloaded)."
+                    exit 10
                     ;;
                 *)
                     if [[ -r "/sys/module/${MOD_NORM}/refcnt" ]]; then
@@ -264,15 +265,23 @@ case "${FAULT_TYPE}" in
             echo "[CARDINAL-HEAL] Protected editor '${BASE_APP}' skipped to prevent unsaved data loss." >&2
             exit 43
         fi
-        echo "[CARDINAL-HEAL] Performing graceful Linux application recovery for: ${BASE_APP}"
-        find /tmp -maxdepth 2 -name "*${BASE_APP}*.lock" -delete 2>/dev/null || true
-        # only the desktop user's processes: never a root or system service with the same name
-        DUSER="$(detect_desktop_user || true)"
-        if [[ -n "${DUSER}" ]]; then
-            pkill -TERM -u "${DUSER}" -x "${BASE_APP}" 2>/dev/null || true
+        if ! echo "${BASE_APP}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._+-]*$'; then
+            echo "[CARDINAL-HEAL] Invalid application name: ${BASE_APP}" >&2
+            exit 46
         fi
-        notify_desktop "Cardinal SAO // App Recovered" "Application ${BASE_APP} recovered safely."
-        echo "[CARDINAL-HEAL] Application '${BASE_APP}' recovery routine completed."
+        # A crashed program is already gone; what keeps it from starting again is a stale lock.
+        # Running windows of the same program are never killed.
+        if pgrep -x "${BASE_APP}" >/dev/null 2>&1; then
+            echo "[CARDINAL-HEAL] ${BASE_APP} is still running; nothing removed."
+            exit 10
+        fi
+        removed="$(find /tmp -maxdepth 2 -name "*${BASE_APP}*.lock" -print -delete 2>/dev/null || true)"
+        if [[ -z "${removed}" ]]; then
+            echo "[CARDINAL-HEAL] ${BASE_APP} stopped; no stale lock to remove."
+            exit 10
+        fi
+        notify_desktop "Cardinal SAO // App Repaired" "Removed a stale lock left by ${BASE_APP}."
+        echo "[CARDINAL-HEAL] Removed stale lock of '${BASE_APP}': ${removed}"
         ;;
 
     proton_prefix)

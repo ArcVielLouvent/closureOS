@@ -12,6 +12,9 @@ Singleton {
     property bool gaming: false
     property int recoveries: 0
     property int monitored: 0
+    property int services: 0
+    property int desktopParts: 0
+    property string lastRepair: ""
     property int checked: 0
     property real uptime: 0
     property var events: []          // newest first: { time, text, bad }
@@ -28,6 +31,8 @@ Singleton {
             HEAL_CACHE: "Cleared cache ", HEAL_DRIVER: "Reloaded driver ", HEAL_UI: "Restarted ",
             HEAL_APP: "Repaired app ", HEAL_PROTON_PREFIX: "Repaired Windows prefix "
         };
+        if (e.action === "NOTHING_TO_REPAIR")
+            return "Checked " + name + ", nothing to repair";
         if (verbs[e.action] !== undefined)
             return (e.succeeded === false ? "Repair failed: " : verbs[e.action]) + name;
         if (e.action === "PROTECTED_UNSAVED_DATA_WHITELIST")
@@ -44,6 +49,8 @@ Singleton {
             return { text: "Crash loop stopped: " + e.target, bad: true };
         if (e.kind === "UPDATE_CHECK")
             return { text: e.healthy ? "Post-update check passed" : "Post-update check failed: " + e.target, bad: !e.healthy };
+        if (e.notice)
+            return { text: "Noticed: " + e.notice.replace(/\.service$/, "") + " reported a problem", bad: false };
         if (e.integrity_heal)
             return { text: (e.succeeded ? "Restored " : "Could not restore ") + e.integrity_heal.split("/").pop(), bad: !e.succeeded };
         if (e.gaming_mode !== undefined)
@@ -69,11 +76,18 @@ Singleton {
         gaming = !!d.gaming_mode;
         uptime = d.uptime_sec || 0;
         monitored = d.monitored || 0;
+        services = d.monitored_services || 0;
+        desktopParts = d.monitored_desktop || 0;
         checked = d.integrity_checked || 0;
         recoveries = d.counters ? d.counters.total_recoveries : 0;
         updatePending = !!d.update_pending;
         var out = [];
         var list = d.recent_events || [];
+        var last = "";
+        for (var j = list.length - 1; j >= 0 && last === ""; j--)
+            if (list[j].succeeded === true && list[j].action && list[j].action.indexOf("HEAL_") === 0)
+                last = sentence(list[j]);
+        lastRepair = last;
         for (var i = list.length - 1; i >= 0 && out.length < 8; i--) {
             var row = describe(list[i]);
             out.push({ time: Qt.formatDateTime(new Date(list[i].ts * 1000), "hh:mm"), text: row.text, bad: row.bad });

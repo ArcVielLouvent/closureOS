@@ -72,6 +72,7 @@ class CardinalDaemon:
         self.clock = time.monotonic
         self._attempts: Dict[Tuple[str, str], List[float]] = {}
         self.gave_up: Dict[Tuple[str, str], str] = {}
+        self.noticed: Set[str] = set()
 
     def may_repair(self, fault: str, target: str) -> bool:
         """True if an automatic repair is due; records it. Gives up (once) when the budget is spent."""
@@ -118,6 +119,8 @@ class CardinalDaemon:
             "update_problems": list(self.update_problems),
             "update_pending": self.cfg.update_marker.exists(),
             "monitored": len(self.cfg.core_units) + len(self.cfg.server_units) + len(self.cfg.desktop_ui_components),
+            "monitored_services": len(self.cfg.core_units) + len(self.cfg.server_units),
+            "monitored_desktop": len(self.cfg.desktop_ui_components),
             "integrity_checked": self.integrity_checked,
             "gaming_mode": self.containment.gaming_mode,
             "uptime_sec": round(time.time() - self.started_at, 1),
@@ -163,6 +166,12 @@ class CardinalDaemon:
             pass
 
     async def _handle_event(self, ev: AnomalyEvent) -> None:
+        if ev.classification == "NOTICE":
+            if ev.target not in self.noticed:  # once per boot: it is information, not a fault to repair
+                self.noticed.add(ev.target)
+                self._record_event({"notice": ev.target, "detail": ev.detail[:120]})
+                self._persist_state()
+            return
         fault = FAULT_OF.get(ev.classification)
         if fault is None or not self.may_repair(fault, ev.target):
             return

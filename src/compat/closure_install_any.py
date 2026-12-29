@@ -2,8 +2,8 @@
 """Closure OS — open any downloaded program and install or run it.
 
 One entry point for Windows programs (.exe/.msi/.bat, through the integrated Proton runtime),
-Arch packages, AppImages and Flatpak files. Used by the file manager ("Install with Closure")
-and by the Control Hub. Every command is an argv list; nothing is passed through a shell.
+Java programs, Arch packages, AppImages and Flatpak files. Used by the file manager ("Install with
+Closure"), the app launcher (which opens a file chooser) and the Control Hub. Every command is an argv list; nothing is passed through a shell.
 """
 
 from __future__ import annotations
@@ -16,14 +16,48 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+# Windows installers of programs that exist as real Linux packages. The native one is faster and sees the
+# system's own Java, fonts and files; a Windows copy under Proton sees none of what Windows installed.
+NATIVE_PACKAGES = (
+    (r"^zap[ _-]?(\d|windows|setup)|^zaproxy", "zaproxy", "OWASP ZAP"),
+    (r"^vs ?code(user)?setup|^visualstudiocode", "code", "Visual Studio Code"),
+    (r"^obs[ _-]studio", "obs-studio", "OBS Studio"),
+    (r"^vlc[ _-]", "vlc", "VLC"),
+    (r"^firefox[ _-]", "firefox", "Firefox"),
+    (r"^gimp[ _-]", "gimp", "GIMP"),
+    (r"^blender[ _-]", "blender", "Blender"),
+    (r"^discordsetup", "discord", "Discord"),
+    (r"^steamsetup", "steam", "Steam"),
+    (r"^libreoffice[ _-]", "libreoffice-fresh", "LibreOffice"),
+    (r"^audacity[ _-]", "audacity", "Audacity"),
+    (r"^7z\d", "7zip", "7-Zip"),
+    (r"^node-v\d", "nodejs", "Node.js"),
+    (r"^(jdk|jre|openjdk|jre-\d|jdk-\d)", "jre-openjdk", "Java"),
+)
+
+
+def native_package(filename: str) -> Optional[Tuple[str, str]]:
+    """('zaproxy', 'OWASP ZAP') for a Windows installer whose program is in the Arch repositories."""
+    name = filename.lower()
+    for pattern, package, title in NATIVE_PACKAGES:
+        if re.search(pattern, name):
+            return package, title
+    return None
+
+
+def java_available() -> bool:
+    return shutil.which("java") is not None
+
 
 KIND_LABELS = {
     "windows-exe": "Windows program",
     "windows-msi": "Windows installer package",
     "windows-batch": "Windows batch script",
+    "java": "Java program",
     "pacman": "Arch Linux package",
     "appimage": "AppImage application",
     "flatpak": "Flatpak application",
@@ -39,6 +73,7 @@ class Plan:
     summary: str
     argv: Optional[List[str]] = None  # command to run, or None when another route is used
     search: str = ""  # package name to look up instead (foreign package formats)
+    native: Optional[Tuple[str, str]] = None  # (package, program) that replaces a Windows installer
 
 
 def slugify(text: str) -> str:
@@ -66,6 +101,8 @@ def detect_kind(path: Path) -> str:
         return "deb"
     if name.endswith(".rpm"):
         return "rpm"
+    if name.endswith(".jar"):
+        return "java"
     if name.endswith(".msi"):
         return "windows-msi"
     if name.endswith((".bat", ".cmd")):
@@ -81,8 +118,17 @@ def plan(path: Path) -> Plan:
     kind = detect_kind(path)
     if kind.startswith("windows-"):
         prefix = slugify(path.stem)
-        return Plan(kind, f"Runs inside its own Proton prefix '{prefix}', isolated from other apps.",
-                    ["closure-proton", "--prefix", prefix, str(path)])
+        summary = f"Runs inside its own Proton prefix '{prefix}', isolated from other apps."
+        native = native_package(path.name)
+        if native:
+            summary = (f"{native[1]} has a native Linux version (recommended). The Windows copy runs in its own "
+                       "Proton prefix and cannot see Java or other programs installed in Windows.")
+        return Plan(kind, summary, ["closure-proton", "--prefix", prefix, str(path)], native=native)
+    if kind == "java":
+        summary = "Runs with the Java runtime of Closure OS."
+        if not java_available():
+            summary = "Needs Java. Closure OS installs it first (asks for your password), then runs the program."
+        return Plan(kind, summary, ["java", "-jar", str(path)])
     if kind == "pacman":
         return Plan(kind, "Installed system-wide with pacman (asks for your password).",
                     ["pkexec", "/usr/bin/pacman", "-U", "--noconfirm", str(path)])
@@ -179,7 +225,8 @@ def launch_gui(path: Path) -> int:
     buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
     cancel = Gtk.Button(label="Close")
     cancel.connect("clicked", lambda *_: win.destroy())
-    go_label = {"windows-exe": "Run", "windows-batch": "Run", "deb": "Find alternative", "rpm": "Find alternative"}
+    go_label = {"windows-exe": "Run", "windows-batch": "Run", "java": "Run", "deb": "Find alternative",
+                "rpm": "Find alternative"}
     go = Gtk.Button(label=go_label.get(steps.kind, "Install"))
     go.get_style_context().add_class("suggested-action")
     go.set_sensitive(steps.kind != "unknown")
@@ -189,6 +236,13 @@ def launch_gui(path: Path) -> int:
         buttons.pack_start(shortcut, False, False, 0)
     buttons.pack_start(cancel, False, False, 0)
     buttons.pack_start(go, False, False, 0)
+    native_button = None
+    if steps.native:
+        go.get_style_context().remove_class("suggested-action")
+        go.set_label("Run Windows version")
+        native_button = Gtk.Button(label=f"Install {steps.native[1]} for Linux")
+        native_button.get_style_context().add_class("suggested-action")
+        buttons.pack_start(native_button, False, False, 0)
     root.pack_start(buttons, False, False, 0)
 
     def say(line: str) -> None:
@@ -200,6 +254,17 @@ def launch_gui(path: Path) -> int:
             return False
 
         GLib.idle_add(_add)
+
+    def stream(argv: List[str]) -> int:
+        say("$ " + " ".join(argv))
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            say(line.rstrip("\n"))
+        return proc.wait()
+
+    def install_package(package: str) -> bool:
+        return stream(["pkexec", "/usr/bin/pacman", "-S", "--needed", "--noconfirm", package]) == 0
 
     def work() -> None:
         try:
@@ -216,12 +281,10 @@ def launch_gui(path: Path) -> int:
             if steps.kind == "flatpak":
                 subprocess.run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_REPO],
                                check=False, capture_output=True)
-            say("$ " + " ".join(steps.argv))
-            proc = subprocess.Popen(steps.argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                say(line.rstrip("\n"))
-            rc = proc.wait()
+            if steps.kind == "java" and not java_available() and not install_package("jre-openjdk"):
+                say("Java was not installed, so the program cannot start.")
+                return
+            rc = stream(steps.argv)
             say("Finished successfully." if rc == 0 else f"Exited with code {rc}.")
         except Exception as exc:  # shown to the user in the log
             say(f"Error: {exc}")
@@ -233,15 +296,73 @@ def launch_gui(path: Path) -> int:
         threading.Thread(target=work, daemon=True).start()
 
     go.connect("clicked", start)
+
+    if native_button is not None:
+        def native_work() -> None:
+            package, title = steps.native  # type: ignore[misc]
+            try:
+                done = install_package(package)
+                say(f"{title} is installed. Open it from the app launcher." if done
+                    else f"{title} was not installed; see the messages above.")
+            except OSError as exc:
+                say(f"Error: {exc}")
+            finally:
+                GLib.idle_add(native_button.set_sensitive, True)
+
+        def start_native(*_a) -> None:
+            native_button.set_sensitive(False)
+            threading.Thread(target=native_work, daemon=True).start()
+
+        native_button.connect("clicked", start_native)
     win.show_all()
     Gtk.main()
     return 0
 
 
+FILE_PATTERNS = ("*.exe", "*.EXE", "*.msi", "*.MSI", "*.bat", "*.cmd", "*.jar", "*.AppImage", "*.appimage",
+                 "*.pkg.tar.zst", "*.pkg.tar.xz", "*.flatpak", "*.flatpakref", "*.deb", "*.rpm")
+
+
+def choose_file() -> Optional[Path]:
+    """Opened from the app launcher there is no file yet: ask for one instead of exiting silently."""
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk  # type: ignore
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ui"))
+    from closure_gtk import apply_theme  # type: ignore
+
+    GLib.set_prgname("closure-install")
+    apply_theme()
+    dialog = Gtk.FileChooserDialog(title="Choose a program to install or run", action=Gtk.FileChooserAction.OPEN)
+    dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
+    dialog.set_default_size(760, 480)
+    dialog.set_current_folder(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+                              or str(Path.home()))
+    programs = Gtk.FileFilter()
+    programs.set_name("Programs and packages")
+    for pattern in FILE_PATTERNS:
+        programs.add_pattern(pattern)
+    dialog.add_filter(programs)
+    everything = Gtk.FileFilter()
+    everything.set_name("All files")
+    everything.add_pattern("*")
+    dialog.add_filter(everything)
+    chosen = dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+    dialog.destroy()
+    while Gtk.events_pending():
+        Gtk.main_iteration()
+    return Path(chosen) if chosen else None
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: closure-install FILE", file=sys.stderr)
+    if len(sys.argv) > 2:
+        print("usage: closure-install [FILE]", file=sys.stderr)
         return 2
+    if len(sys.argv) == 1:
+        picked = choose_file()
+        return launch_gui(picked) if picked else 0
     path = Path(sys.argv[1]).expanduser().resolve()
     if not path.is_file():
         print(f"closure-install: no such file: {path}", file=sys.stderr)

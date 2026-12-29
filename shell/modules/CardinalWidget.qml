@@ -97,11 +97,13 @@ Scope {
                     Label {
                         width: parent.width
                         color: Theme.textDim
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                         text: Cardinal.online
-                            ? "Watching " + (Cardinal.monitored || "the system") + (Cardinal.monitored ? " services" : "")
-                              + (Cardinal.checked ? " and " + Cardinal.checked + " core files" : "")
+                            ? (Cardinal.services ? "Watching " + Cardinal.services + " services, " + Cardinal.desktopParts
+                                  + " desktop parts and " + Cardinal.checked + " core files"
+                                  : "Watching the system")
                               + "\n" + Cardinal.recoveries + " repair" + (Cardinal.recoveries === 1 ? "" : "s") + " since boot"
+                              + (Cardinal.lastRepair !== "" ? " (last: " + Cardinal.lastRepair + ")" : "")
                             : "The self-healing daemon is not reporting on this session."
                     }
 

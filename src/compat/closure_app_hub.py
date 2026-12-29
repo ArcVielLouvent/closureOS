@@ -15,6 +15,7 @@ the unrestricted supreme admin console:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -143,15 +144,85 @@ def read_zram_summary() -> str:
     return "zram0: configured (standby)"
 
 
+_profile_module: Any = None
+
+
 def read_group_stats() -> Dict[str, float]:
+    """RAM per application group, measured in this process (starting a Python per refresh cost real CPU)."""
+    global _profile_module
     script = Path("/usr/lib/closure-os/ui/chrome_profile_manager.py")
     if not script.exists():
         script = Path(__file__).resolve().parent.parent / "ui" / "chrome_profile_manager.py"
     try:
-        out = subprocess.check_output([sys.executable, str(script), "--stats"], text=True, timeout=2)
-        return json.loads(out).get("group_ram_mb", {})
+        if _profile_module is None:
+            spec = importlib.util.spec_from_file_location("closure_profile_manager", script)
+            module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+            spec.loader.exec_module(module)  # type: ignore[union-attr]
+            _profile_module = module
+        return _profile_module.inspect_profile_usage().get("group_ram_mb", {})
     except Exception:
         return {}
+
+
+# ---------------------------------------------------------------------- work mode
+WORK_MODES: List[Tuple[str, str, str]] = [
+    ("productivity", "Productivity", "full speed, background apps keep running"),
+    ("gaming", "Gaming", "full speed, background apps frozen"),
+    ("battery", "Battery saver", "lower power use and a dimmer screen"),
+]
+
+
+def current_boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except OSError:
+        return ""
+
+
+def on_ac_power(supplies: Path = Path("/sys/class/power_supply")) -> bool:
+    mains = []
+    for supply in supplies.glob("*"):
+        try:
+            if (supply / "type").read_text().strip() == "Mains":
+                mains.append((supply / "online").read_text().strip() == "1")
+        except OSError:
+            continue
+    return any(mains) if mains else True
+
+
+def read_governor() -> str:
+    try:
+        return Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read_text().strip()
+    except OSError:
+        return "unknown"
+
+
+def load_saved_mode(path: Path) -> Dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_work_mode(path: Path, mode: str, boot: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"mode": mode, "boot": boot}), encoding="utf-8")
+
+
+def active_work_mode(saved: Dict[str, str], gaming: bool, on_ac: bool, boot: str) -> str:
+    """What is really in effect: the game freeze, else this boot's choice, else what TLP picked by itself."""
+    if gaming:
+        return "gaming"
+    if saved.get("boot") == boot and saved.get("mode") in ("productivity", "battery"):
+        return saved["mode"]
+    return "productivity" if on_ac else "battery"
+
+
+def mode_detail(mode: str, governor: str, on_ac: bool) -> str:
+    title, effect = next((t, e) for key, t, e in WORK_MODES if key == mode)
+    power = "on charger" if on_ac else "on battery"
+    return f"Active: {title} - {effect}. CPU governor: {governor}, {power}."
 
 
 def list_top_processes(limit: int = 25) -> List[Tuple[int, str, float, float]]:
@@ -550,20 +621,74 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
 
     group_lbl = label("Measuring memory per application group...", "cl-sub", wrap=True)
 
-    def set_mode(title: str, tlp: str, gaming: bool) -> None:
-        spawn(["pkexec", "/usr/bin/tlp", tlp])
-        query_cardinal({"cmd": "gaming_mode", "enabled": gaming})
-        set_status(f"Mode applied: {title}")
+    mode_file = Path.home() / ".config" / "closure-os" / "work-mode.json"
+    mode_buttons: Dict[str, Gtk.ToggleButton] = {}
+    mode_lbl = label("", "cl-sub", wrap=True)
+    syncing = {"on": False}
 
-    modes = hbox(
-        button("Productivity", lambda: set_mode("Productivity", "ac", False), tip="Balanced, on AC power"),
-        button("Gaming", lambda: set_mode("Gaming", "ac", True), tip="Freeze background apps"),
-        button("Battery saver", lambda: set_mode("Battery saver", "bat", False)),
-        button("Server", lambda: spawn(["pkexec", "/usr/local/bin/closure-mode", "server"]), "destructive-action",
-               "Headless server profile"),
-        expand=True,
-    )
-    p1.pack_start(card("Work mode", modes, group_lbl), False, False, 0)
+    def show_mode(mode: str) -> None:
+        syncing["on"] = True
+        for key, btn in mode_buttons.items():
+            btn.set_active(key == mode)
+        syncing["on"] = False
+        mode_lbl.set_text(mode_detail(mode, read_governor(), on_ac_power()))
+
+    def sync_mode() -> None:
+        gaming = bool(query_cardinal({"cmd": "status"}).get("gaming_mode"))
+        show_mode(active_work_mode(load_saved_mode(mode_file), gaming, on_ac_power(), current_boot_id()))
+
+    def choose_mode(key: str, btn: Gtk.ToggleButton) -> None:
+        if syncing["on"]:
+            return
+        title = next(t for k, t, _ in WORK_MODES if k == key)
+        set_status(f"Switching to {title}...")
+
+        def _done(rc: int) -> None:
+            def _apply() -> bool:
+                if rc != 0:
+                    set_status(f"{title} not applied (authorization cancelled or TLP failed).")
+                    sync_mode()
+                    return False
+                reply = query_cardinal({"cmd": "gaming_mode", "enabled": key == "gaming"})
+                if key == "gaming" and not reply.get("gaming_mode"):
+                    set_status("Power mode applied, but Cardinal could not freeze background apps.")
+                else:
+                    set_status(f"Mode applied: {title}")
+                if key == "battery" and read_brightness() > 50:
+                    spawn(["brightnessctl", "set", "50%"])
+                    bright.set_value(50)
+                save_work_mode(mode_file, key, current_boot_id())
+                sync_mode()
+                return False
+
+            GLib.idle_add(_apply)
+
+        show_mode(key)
+        run_async_argv(["pkexec", "/usr/bin/tlp", "bat" if key == "battery" else "ac"], lambda _line: None, _done)
+
+    modes = Gtk.Box(homogeneous=True)
+    modes.get_style_context().add_class("linked")
+    modes.get_style_context().add_class("cl-modes")
+    for key, title, effect in WORK_MODES:
+        btn = Gtk.ToggleButton(label=title)
+        btn.set_tooltip_text(effect[0].upper() + effect[1:])
+        btn.connect("toggled", lambda b, k=key: choose_mode(k, b))
+        mode_buttons[key] = btn
+        modes.pack_start(btn, True, True, 0)
+
+    def switch_to_server() -> None:
+        md = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                               buttons=Gtk.ButtonsType.OK_CANCEL, text="Switch to headless server mode?")
+        md.format_secondary_text("The desktop closes and only SSH and the firewall keep running.\n"
+                                 "To come back, log in on the text console and run: sudo closure-mode desktop")
+        answer = md.run()
+        md.destroy()
+        if answer == Gtk.ResponseType.OK:
+            spawn(["pkexec", "/usr/local/bin/closure-mode", "server"])
+
+    server_btn = button("Switch to server mode...", switch_to_server, tip="Headless server profile (no desktop)")
+    server_btn.set_halign(Gtk.Align.START)
+    p1.pack_start(card("Work mode", modes, mode_lbl, server_btn, group_lbl), False, False, 0)
 
     bright = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
     bright.set_value(read_brightness())
@@ -576,6 +701,49 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
             ["python3", "/usr/lib/closure-os/ui/chrome_profile_manager.py", "--launch", "profile-1"])),
         button("Files", lambda: spawn(["pcmanfm"])),
     )), False, False, 0)
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ui"))
+    from closure_installer_gui import default_timezone, list_timezones  # type: ignore
+
+    zone_combo = Gtk.ComboBoxText()
+    for zone in list_timezones():
+        zone_combo.append(zone, zone.replace("_", " "))
+    zone_combo.set_active_id(default_timezone())
+    clock_lbl = label("", "cl-sub", wrap=True)
+    local_rtc = Gtk.CheckButton(label="Windows is on this computer (keep the hardware clock in local time)")
+
+    def show_clock(*_a) -> bool:
+        clock_lbl.set_text(time.strftime("Now: %A %d %B %Y, %H:%M (UTC%z)"))
+        return True
+
+    def read_rtc_mode() -> None:
+        try:
+            local_rtc.set_active(Path("/etc/adjtime").read_text(encoding="utf-8").split()[-1] == "LOCAL")
+        except (OSError, IndexError):
+            local_rtc.set_active(False)
+
+    def apply_clock(*_a) -> None:
+        zone = zone_combo.get_active_id() or default_timezone()
+        rtc = "1" if local_rtc.get_active() else "0"
+        set_status("Setting the time zone...")
+
+        def _done(rc: int) -> None:
+            def _apply() -> bool:
+                time.tzset()
+                show_clock()
+                set_status(f"Time zone set to {zone}." if rc == 0 else "Time zone not changed (cancelled or failed).")
+                return False
+
+            GLib.idle_add(_apply)
+
+        # systemd asks for the password itself (polkit); both values are fixed words or names from the tz table
+        run_async_argv(["sh", "-c", 'timedatectl set-timezone "$1" && timedatectl set-local-rtc "$2"', "sh",
+                        zone, rtc], lambda _line: None, _done)
+
+    read_rtc_mode()
+    show_clock()
+    GLib.timeout_add_seconds(30, show_clock)
+    p1.pack_start(card("Date and time", clock_lbl, hbox(zone_combo, button("Apply", apply_clock)), local_rtc),
+                  False, False, 0)
     add_page(0, p1)
 
     # =========================================================================
@@ -1029,7 +1197,7 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
     add_page(6, p7)
 
     # ------------------------------------------------------------------ periodic refresh
-    busy = {"active": False, "proton": False, "cpu": None}
+    busy = {"active": False, "proton": False, "cpu": None, "groups_at": 0.0}
 
     def refresh_dashboard() -> bool:
         """Collect telemetry off the GTK thread; only the visible page is updated."""
@@ -1044,7 +1212,9 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
                 if current == "monitor":
                     data["sys"], busy["cpu"] = read_system_load(busy["cpu"])
                     data["zram"] = read_zram_summary()
-                    data["groups"] = read_group_stats()
+                    if time.monotonic() - busy["groups_at"] >= 10:
+                        busy["groups_at"] = time.monotonic()
+                        data["groups"] = read_group_stats()
                 if current == "proton" and not busy["proton"]:
                     data["proton"] = read_proton_summary()
                     busy["proton"] = True  # the runtime only changes after an update
@@ -1084,10 +1254,17 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
         threading.Thread(target=_collect, daemon=True).start()
         return True
 
-    stack.connect("notify::visible-child-name", lambda *_: refresh_dashboard())
-    refresh_tasks()
-    refresh_disks()
-    search()
+    # each tab is filled the first time it is opened, so opening the Hub stays cheap
+    loaders: Dict[str, Callable[[], None]] = {"tasks": refresh_tasks, "server": refresh_disks, "packages": search}
+
+    def on_tab(*_a) -> None:
+        load = loaders.pop(stack.get_visible_child_name() or "", None)
+        if load:
+            load()
+        refresh_dashboard()
+
+    stack.connect("notify::visible-child-name", on_tab)
+    sync_mode()
     refresh_dashboard()
     GLib.timeout_add(2500, refresh_dashboard)
 
@@ -1095,7 +1272,9 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
     tab_keys = [k for k, _ in TABS]
     if initial_tab in tab_keys:
         stack.set_visible_child_name(initial_tab)
+    on_tab()
     if initial_search:
+        loaders.pop("packages", None)
         stack.set_visible_child_name("packages")
         search_entry.set_text(initial_search)
         search()

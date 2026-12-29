@@ -107,12 +107,13 @@ Scope {
                                 y: 12
                                 width: parent.width - 90
                                 spacing: 3
-                                Label { width: parent.width; elide: Text.ElideRight; text: toast.modelData.summary; font.bold: true; font.pixelSize: Theme.fontBody }
+                                // Text.Wrap, not WordWrap: a path or URL with no spaces must break too, or it runs out of the box
+                                Label { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: toast.modelData.summary; font.bold: true; font.pixelSize: Theme.fontBody }
                                 Label {
                                     width: parent.width
                                     visible: text !== ""
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 4
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 6
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: toast.modelData.body

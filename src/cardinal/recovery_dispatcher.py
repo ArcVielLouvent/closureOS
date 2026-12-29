@@ -27,6 +27,10 @@ class RecoveryResult:
     message: str
 
 
+# exit code of heal_core.sh when it looked and found nothing to fix (never counted as a repair)
+NOTHING_TO_REPAIR = 10
+
+
 class RecoveryDispatcher:
     """
     Executes autonomous self-healing across every layer of Closure OS:
@@ -173,6 +177,18 @@ class RecoveryDispatcher:
                 message=f"Recovery helper timed out after 45s for {fault_type}:{target}",
             )
             self._audit({"event": "recovery_timeout", "fault_type": fault_type, "target": target})
+            return res
+
+        if proc.returncode == NOTHING_TO_REPAIR:
+            res = RecoveryResult(
+                fault_type=fault_type,
+                target=target,
+                allowed=True,
+                succeeded=True,
+                action="NOTHING_TO_REPAIR",
+                message=stdout.decode("utf-8", errors="ignore").strip(),
+            )
+            self._audit({"event": "nothing_to_repair", "fault_type": fault_type, "target": target})
             return res
 
         ok = proc.returncode == 0

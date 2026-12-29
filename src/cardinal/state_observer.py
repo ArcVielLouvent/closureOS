@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .config import (
     CardinalConfig,
@@ -41,6 +42,22 @@ class AnomalyEvent:
         return asdict(self)
 
 
+APP_CRASH_MARKERS = ("out of memory", "oom-killer", "segfault", "core dumped", "killed process",
+                     "unhandled exception")
+UNIT_SUFFIXES = (".service", ".mount", ".socket", ".scope", ".timer", ".device", ".target", ".swap", ".path")
+KERNEL_CRASH_RE = re.compile(r"Killed process \d+ \((?P<oom>[^)]+)\)|^(?P<seg>[\w.+-]+)\[\d+\]: segfault")
+
+
+def journal_target(entry: Dict[str, object]) -> str:
+    """Who a journal entry is about. systemd (PID 1) reports on behalf of the unit named in UNIT."""
+    for key in ("UNIT", "USER_UNIT", "_SYSTEMD_UNIT", "SYSLOG_IDENTIFIER", "_COMM"):
+        value = str(entry.get(key) or "")
+        # a session scope is the login, not the program that spoke
+        if value and not (key == "_SYSTEMD_UNIT" and value.endswith(".scope")):
+            return value
+    return "kernel"
+
+
 def _parse_psi_file(path: Path) -> Dict[str, float]:
     values = {"some_avg10": 0.0, "full_avg10": 0.0}
     if not path.exists():
@@ -67,6 +84,7 @@ class StateObserver:
     """Passively observes kernel PSI, core/server units, drivers, Desktop UI, Linux apps, and Proton runtimes."""
 
     def __init__(self, cfg: CardinalConfig) -> None:
+        self.run = subprocess.run
         self.cfg = cfg
 
     def read_psi(self) -> PsiMetrics:
@@ -85,43 +103,38 @@ class StateObserver:
         )
 
     def check_monitored_units(self) -> List[AnomalyEvent]:
+        """One `systemctl show` for every managed unit (one process per unit cost real CPU on a 2-core APU)."""
+        watched = [(u, "CORE_OS", False) for u in self.cfg.core_units]
+        watched += [(u, "SERVER_SERVICE", True) for u in self.cfg.server_units]
+        states = self._unit_states([u for u, _, _ in watched])
         anomalies: List[AnomalyEvent] = []
-        for unit in self.cfg.core_units:
-            ev = self._probe_unit(unit, classification="CORE_OS", only_if_enabled=False)
-            if ev:
-                anomalies.append(ev)
-
-        for unit in self.cfg.server_units:
-            ev = self._probe_unit(unit, classification="SERVER_SERVICE", only_if_enabled=True)
-            if ev:
-                anomalies.append(ev)
+        for unit, classification, only_if_enabled in watched:
+            load, active = states.get(unit, ("not-found", "unknown"))
+            if load == "not-found":
+                continue
+            if active == "failed":
+                detail = f"Unit {unit} entered failed state"
+            elif active == "inactive" and not only_if_enabled:
+                detail = f"Core unit {unit} reported state={active}"
+            else:
+                continue
+            anomalies.append(AnomalyEvent(source="systemd", classification=classification, severity="CRITICAL",
+                                          target=unit, detail=detail))
         return anomalies
 
-    def _probe_unit(self, unit: str, classification: str, only_if_enabled: bool) -> Optional[AnomalyEvent]:
+    def _unit_states(self, units: List[str]) -> Dict[str, Tuple[str, str]]:
+        """{unit: (LoadState, ActiveState)}"""
         try:
-            res = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=3)
-            status = res.stdout.strip()
-            if status == "failed":
-                return AnomalyEvent(
-                    source="systemd",
-                    classification=classification,
-                    severity="CRITICAL",
-                    target=unit,
-                    detail=f"Unit {unit} entered failed state",
-                )
-            if status == "inactive" and not only_if_enabled:
-                exists = subprocess.run(["systemctl", "status", unit], capture_output=True, text=True, timeout=3)
-                if "could not be found" not in exists.stderr.lower() and exists.returncode != 4:
-                    return AnomalyEvent(
-                        source="systemd",
-                        classification=classification,
-                        severity="CRITICAL",
-                        target=unit,
-                        detail=f"Core unit {unit} reported state={status}",
-                    )
+            res = self.run(["systemctl", "show", "--property=Id,LoadState,ActiveState", *units],
+                           capture_output=True, text=True, timeout=5)
         except Exception:
-            pass
-        return None
+            return {}
+        states: Dict[str, Tuple[str, str]] = {}
+        # one block per unit, in the order asked
+        for unit, block in zip(units, res.stdout.strip().split("\n\n")):
+            fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            states[unit] = (fields.get("LoadState", "not-found"), fields.get("ActiveState", "unknown"))
+        return states
 
     def classify_log_line(self, unit_or_comm: str, message: str) -> Optional[AnomalyEvent]:
         low_msg = message.lower()
@@ -151,6 +164,12 @@ class StateObserver:
         )
         if not any(k in low_msg for k in crash_markers):
             return None
+
+        # The kernel names the crashed program inside the message, not in the unit field.
+        if target == "kernel":
+            crashed = KERNEL_CRASH_RE.search(message)
+            if crashed:
+                target = crashed.group("oom") or crashed.group("seg")
 
         if is_proton:
             return AnomalyEvent(
@@ -208,6 +227,12 @@ class StateObserver:
                 unsaved_data_protected=False,
             )
 
+        # A service outside the managed list, or a device that could not start: tell the user, repair nothing.
+        app_crashed = any(k in low_msg for k in APP_CRASH_MARKERS)
+        if target == "kernel" or target.endswith(UNIT_SUFFIXES) or not app_crashed:
+            return AnomalyEvent(source="journald", classification="NOTICE", severity="WARN",
+                                target=target, detail=message[:240])
+
         return AnomalyEvent(
             source="journald",
             classification="LINUX_APP",
@@ -239,7 +264,7 @@ class StateObserver:
                         break
                     try:
                         entry = json.loads(raw.decode("utf-8", errors="ignore"))
-                        unit = entry.get("_SYSTEMD_UNIT") or entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "kernel"
+                        unit = journal_target(entry)
                         msg = str(entry.get("MESSAGE", ""))
                         ev = self.classify_log_line(str(unit), msg)
                         if ev is not None:

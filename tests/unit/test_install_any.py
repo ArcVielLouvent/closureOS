@@ -7,10 +7,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from compat import closure_install_any as install_any  # noqa: E402
 from compat.closure_install_any import detect_kind, plan, search_term, slugify  # noqa: E402
 
 
@@ -63,6 +65,41 @@ class TestDetectKind(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNativeAndJava(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_windows_installer_of_a_native_program_offers_the_linux_package(self) -> None:
+        path = self.dir / "ZAP_2_17_0_windows.exe"
+        path.write_bytes(b"MZ" + b"\0" * 64)
+        steps = plan(path)
+        self.assertEqual(steps.native, ("zaproxy", "OWASP ZAP"))
+        self.assertIn("cannot see Java", steps.summary)
+        self.assertIsNone(install_any.native_package("zapfdingbats-viewer.exe"))
+        self.assertIsNone(install_any.native_package("MyGame.exe"))
+
+    def test_jar_runs_with_java_and_says_when_it_must_be_installed_first(self) -> None:
+        path = self.dir / "tool.jar"
+        path.write_bytes(b"PK\3\4" + b"\0" * 64)
+        with mock.patch.object(install_any, "java_available", return_value=False):
+            steps = plan(path)
+        self.assertEqual(steps.kind, "java")
+        self.assertEqual(steps.argv, ["java", "-jar", str(path)])
+        self.assertIn("Needs Java", steps.summary)
+
+
+class TestStartedWithoutAFile(unittest.TestCase):
+    def test_launcher_start_asks_for_a_file_instead_of_exiting_silently(self) -> None:
+        with mock.patch.object(sys, "argv", ["closure-install"]), \
+                mock.patch.object(install_any, "choose_file", return_value=None) as choose:
+            self.assertEqual(install_any.main(), 0)
+        choose.assert_called_once()
 
 
 class TestWindowsArgv(unittest.TestCase):

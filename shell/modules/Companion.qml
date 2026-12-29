@@ -334,7 +334,7 @@ Scope {
                     x: 12
                     y: 12
                     width: parent.width - 24
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     text: bubble.full
                     color: "transparent"
                 }
@@ -342,7 +342,7 @@ Scope {
                     x: 12
                     y: 12
                     width: parent.width - 24
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     text: bubble.full.substring(0, bubble.typed)
                 }
                 Timer {
