@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Install Closure OS
-Comment=Graphical SSD Installer for Closure OS 1.0 (PRTS-Crimson)
+Comment=Graphical SSD Installer for Closure OS (PRTS-Crimson)
 Exec=/usr/local/bin/closure-installer-gui
 Icon=closure-os
 Terminal=false

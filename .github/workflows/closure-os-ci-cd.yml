@@ -17,7 +17,7 @@ on:
         type: string
       closure_version:
         required: false
-        default: "1.0.0"
+        default: ""
         type: string
       bundle_ge_proton:
         required: false
@@ -34,9 +34,9 @@ on:
   workflow_dispatch:
     inputs:
       closure_version:
-        description: "Closure OS semantic version (used in ISO filename)"
+        description: "Release version (empty: the VERSION file, or the next free patch number)"
         required: false
-        default: "1.0.0"
+        default: ""
         type: string
       bundle_ge_proton:
         description: "Bundle latest GE-Proton offline inside decoupled slot (larger ISO)"
@@ -200,7 +200,7 @@ jobs:
           elif [[ -n "${{ inputs.closure_version }}" ]]; then
             VER="${{ inputs.closure_version }}"
           else
-            VER="1.0.0-${GITHUB_SHA::7}"
+            VER="$(python3 scripts/release_version.py)"
           fi
           ISO="closure-os-${VER}-x86_64.iso"
           echo "closure_version=${VER}" >> "${GITHUB_OUTPUT}"
@@ -674,9 +674,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLOSURE_VERSION: ${{ needs.build-arch-iso.outputs.closure_version }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
-          DATE_TAG="$(date -u +%Y%m%d)"
-          TAG_NAME="v${CLOSURE_VERSION%%-*}-${DATE_TAG}-${SHORT_SHA}"
+          TAG_NAME="v${CLOSURE_VERSION}"
+          # the notes of this version from CHANGELOG.md (a later patch number shows those of the VERSION file)
+          CHANGES="$(awk -v v="## $(cat VERSION)" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)"
 
           ISO_FILE="$(ls -1 release-assets/closure-os-*.iso | head -n1)"
           SHA_FILE="$(ls -1 release-assets/closure-os-*.iso.sha256 | head -n1)"
@@ -702,7 +702,11 @@ jobs:
           fi
 
           cat > release-notes.md <<EOF
-          ## Closure OS ${TAG_NAME} (Arch Linux Minimal — Hybrid BIOS + UEFI Bootable)
+          ## Closure OS ${CLOSURE_VERSION} (Arch Linux Minimal — Hybrid BIOS + UEFI Bootable)
+
+          ${CHANGES}
+
+          **Already installed?** Run \`sudo closure-update\` — no reinstall needed.
 
           - **Commit:** \`${GITHUB_SHA}\`
           - **ISO File:** \`$(basename "${ISO_FILE}")\` (${ISO_SIZE_H})
@@ -717,11 +721,16 @@ jobs:
           EOF
 
           # Terbitkan GitHub Release (Source code .zip & .tar.gz otomatis disertakan GitHub)
-          gh release create "${TAG_NAME}" \
-            "${UPLOAD_FILES[@]}" \
-            --target "${GITHUB_SHA}" \
-            --title "Closure OS ${TAG_NAME}" \
-            --notes-file release-notes.md
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then  # stage 4 published it already
+            gh release upload "${TAG_NAME}" "${UPLOAD_FILES[@]}" --clobber
+            gh release edit "${TAG_NAME}" --notes-file release-notes.md
+          else
+            gh release create "${TAG_NAME}" \
+              "${UPLOAD_FILES[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "Closure OS ${CLOSURE_VERSION}" \
+              --notes-file release-notes.md
+          fi
 
           echo "## Stage 5 — GitHub Release Published: \`${TAG_NAME}\`" >> "$GITHUB_STEP_SUMMARY"
 

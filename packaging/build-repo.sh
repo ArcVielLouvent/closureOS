@@ -4,8 +4,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_OUT="${REPO_OUT:-${REPO_ROOT}/dist/repo}"
 PIN="${CLOSURE_PIN-$(cat "${REPO_ROOT}/packaging/pinned-date")}"
-# newer builds must compare higher: UTC date and time
-PKGVER="${CLOSURE_PKGVER:-$(date -u +%Y%m%d.%H%M)}"
+PKGVER="${CLOSURE_VERSION:-$(cat "${REPO_ROOT}/VERSION")}"
+PKGVER="${PKGVER//-/.}"  # pacman does not allow '-' inside a version
+PKGREL="${CLOSURE_PKGREL:-$(date -u +%Y%m%d%H%M)}"  # newer builds compare higher
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -14,7 +15,7 @@ python3 "${REPO_ROOT}/packaging/split.py" "${work}/stage" "${work}/split" "${PIN
 mkdir -p "${work}/build" "${work}/out" "${REPO_OUT}"
 cp "${REPO_ROOT}/packaging/PKGBUILD" "${work}/build/"
 
-run_makepkg=(env CLOSURE_SPLIT="${work}/split" CLOSURE_PKGVER="${PKGVER}" PKGDEST="${work}/out"
+run_makepkg=(env CLOSURE_SPLIT="${work}/split" CLOSURE_PKGVER="${PKGVER}" CLOSURE_PKGREL="${PKGREL}" PKGDEST="${work}/out"
              BUILDDIR="${work}/build/tmp" SRCDEST="${work}/build" LOGDEST="${work}/build" PKGEXT=.pkg.tar.zst
              makepkg --force --nodeps --noconfirm)
 if [[ "${EUID}" -eq 0 ]]; then  # makepkg refuses to run as root
@@ -28,6 +29,11 @@ fi
 
 rm -f "${REPO_OUT}"/*.pkg.tar.zst "${REPO_OUT}"/closure-os.db* "${REPO_OUT}"/closure-os.files*
 cp "${work}"/out/*.pkg.tar.zst "${REPO_OUT}/"
+# makepkg puts the epoch in the file name ("1:..."); GitHub would rename such a release asset and break the
+# database, so the files get a dot there. pacman reads the version from inside the package.
+for pkg in "${REPO_OUT}"/*:*.pkg.tar.zst; do
+    [[ -e "${pkg}" ]] && mv "${pkg}" "${pkg//:/.}"
+done
 # files owned by the build user instead of root would break sudo and the installed system
 for pkg in "${REPO_OUT}"/*.pkg.tar.zst; do
     listing="$(tar --zstd -tvf "${pkg}" --numeric-owner)"

@@ -2,8 +2,11 @@
 # packaging/build-repo.sh prepares $CLOSURE_SPLIT and calls makepkg.
 pkgbase=closure-os
 pkgname=(closure-os-core closure-os-shell closure-os-themes closure-os-mirrorlist)
+# Releases are MAJOR.MINOR.PATCH (VERSION file); pkgrel is the build time, so a rebuild still upgrades.
+# The epoch keeps them newer than the earlier date-numbered packages (20261228.1200).
+epoch=1
 pkgver=${CLOSURE_PKGVER:-1.0.0}
-pkgrel=1
+pkgrel=${CLOSURE_PKGREL:-1}
 arch=(any)
 url="https://github.com/ArcVielLouvent/closureOS"
 license=(custom)

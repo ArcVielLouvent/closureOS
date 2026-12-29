@@ -33,6 +33,7 @@ GITHUB_REPO = "ArcVielLouvent/closureOS"
 RELEASE_TAG = "repo"
 CACHE = Path("/var/cache/closure-os/repo")
 TOKEN_FILE = Path("/etc/closure-os/update-token")
+VERSION_FILE = Path("/usr/lib/closure-os/VERSION")
 Fetch = Callable[[str, Path], None]
 
 
@@ -71,6 +72,13 @@ def make_fetcher(token: str) -> Fetch:
         _download(assets[name], target, {**auth, "Accept": "application/octet-stream"})
 
     return fetch
+
+
+def installed_version(path: Path = VERSION_FILE) -> str:
+    try:
+        return path.read_text().strip() or "unknown"
+    except OSError:
+        return "unknown"  # installations from before releases were numbered
 
 
 def parse_db(db: Path) -> List[Dict[str, str]]:
@@ -135,7 +143,14 @@ def main() -> int:
     if args.check:
         subprocess.run(["pacman", "-Sy"], check=False)
         return 0 if subprocess.run(["pacman", "-Qu"], check=False).returncode in (0, 1) else 1
-    return subprocess.run(["pacman", "-Syu"], check=False).returncode
+    before = installed_version()
+    code = subprocess.run(["pacman", "-Syu"], check=False).returncode
+    after = installed_version()
+    if after != before:
+        print(f"Closure OS updated: {before} -> {after}. Restart to use it.")
+    else:
+        print(f"Closure OS {after} is installed.")
+    return code
 
 
 if __name__ == "__main__":

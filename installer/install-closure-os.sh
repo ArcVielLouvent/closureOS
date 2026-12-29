@@ -128,7 +128,7 @@ if lsblk -rno PKNAME,FSTYPE 2>/dev/null | awk -v skip="${DISK##*/}" '$2 == "ntfs
     RTC_MODE="LOCAL"
 fi
 
-echo "=== Closure OS 1.0 (PRTS-Crimson // Arch Linux Minimal) Installer ==="
+echo "=== Closure OS $(cat /usr/lib/closure-os/VERSION 2>/dev/null) (PRTS-Crimson // Arch Linux Minimal) Installer ==="
 echo "Mode        : ${MODE}"
 echo "Target      : ${TARGET}"
 [[ "${MODE}" == "partition" && "${UEFI}" -eq 1 ]] && echo "ESP (reuse) : ${EFI_OPT}"

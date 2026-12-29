@@ -13,6 +13,13 @@ import sys
 from pathlib import Path
 
 
+def installed_version() -> str:
+    try:
+        return Path("/usr/lib/closure-os/VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def collect_top_processes(limit: int = 8) -> list[tuple[str, str]]:
     try:
         out = subprocess.check_output(
@@ -66,7 +73,7 @@ def main() -> int:
     left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     left.get_style_context().add_class("pane-term")
     left.set_size_request(420, -1)
-    p_lbl = Gtk.Label(label="> > _\nClosure OS 1.0 (PRTS-Crimson // Arch Minimal)\nCardinal SAO: ACTIVE (Full-Spectrum)")
+    p_lbl = Gtk.Label(label=f"> > _\nClosure OS {installed_version()} (PRTS-Crimson // Arch Minimal)\nCardinal SAO: ACTIVE (Full-Spectrum)")
     p_lbl.get_style_context().add_class("prompt")
     p_lbl.set_xalign(0)
     p_lbl.set_yalign(0)

@@ -15,7 +15,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-CLOSURE_VERSION="${CLOSURE_VERSION:-1.0.0}"
+export CLOSURE_VERSION="${CLOSURE_VERSION:-$(cat "${REPO_ROOT}/VERSION")}"
 CLOSURE_BUNDLE_GE_PROTON="${CLOSURE_BUNDLE_GE_PROTON:-0}"
 CLOSURE_SQUASHFS_COMP="${CLOSURE_SQUASHFS_COMP:-xz}"
 WORK_DIR="${WORK_DIR:-/tmp/closure-archiso-work}"
@@ -172,7 +172,12 @@ log "Populating ArchISO airootfs with Closure OS branding, Cardinal SAO, Integra
 
 # 1. OS Release, Hostname, Locale, Pacman Config
 mkdir -p "${AIROOTFS}/etc/pacman.d"
-cp "${REPO_ROOT}/os-release/closure-os.conf" "${AIROOTFS}/etc/os-release"
+sed -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Closure OS ${CLOSURE_VERSION} (PRTS-Crimson)\"/" \
+    -e "s/^VERSION_ID=.*/VERSION_ID=\"${CLOSURE_VERSION}\"/" \
+    -e "s/^VERSION=.*/VERSION=\"${CLOSURE_VERSION} (PRTS-Crimson)\"/" \
+    "${REPO_ROOT}/os-release/closure-os.conf" > "${AIROOTFS}/etc/os-release"
+mkdir -p "${AIROOTFS}/usr/lib/closure-os"
+echo "${CLOSURE_VERSION}" > "${AIROOTFS}/usr/lib/closure-os/VERSION"
 cp "${REPO_ROOT}/build/pacman.conf" "${AIROOTFS}/etc/pacman.conf"
 echo "closure-os" > "${AIROOTFS}/etc/hostname"
 cat > "${AIROOTFS}/etc/hosts" <<'EOF'
@@ -597,7 +602,7 @@ cp -a "${REPO_ROOT}/themes/grub-closure/." "${PROFILE_DIR}/grub/themes/closure/"
 live_menu() {
     local section
     for section in systems power; do
-        CLOSURE_ROOT_UUID=live CLOSURE_FS=iso9660 CLOSURE_BOOTDIR=/boot CLOSURE_ROOTFLAGS= \
+        CLOSURE_ROOT_UUID=live CLOSURE_FS=iso9660 CLOSURE_BOOTDIR=/boot CLOSURE_ROOTFLAGS='' \
             bash "${REPO_ROOT}/src/boot/grub-menu.sh" "${section}"
     done
 }
