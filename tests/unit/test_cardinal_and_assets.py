@@ -188,7 +188,7 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
             "assets/sprites/act3_prts.png",
             "assets/icons",
             "assets/plymouth",
-            "themes/grub-prts-crimson/theme.txt",
+            "themes/grub-closure/veil/theme.txt",
             "themes/plymouth-prts-crimson/prts-crimson.plymouth",
             "themes/plymouth-prts-crimson/prts-crimson.script",
             "themes/sddm-prts-crimson/Main.qml",
@@ -263,28 +263,42 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
         conf = (ROOT / "archiso" / "airootfs" / "etc" / "plymouth" / "plymouthd.conf").read_text(encoding="utf-8")
         self.assertIn("Theme=prts-crimson", conf)
 
-    def test_grub_theme_fonts_and_background(self) -> None:
-        tdir = ROOT / "themes" / "grub-prts-crimson"
-        theme = (tdir / "theme.txt").read_text(encoding="utf-8")
-        self.assertIn('desktop-image: "background.png"', theme)
+    def test_grub_themes_fonts_and_backgrounds(self) -> None:
         import re
 
-        font_names = set(re.findall(r'font = "([^"]+)"', theme)) | set(re.findall(r'terminal-font: "([^"]+)"', theme))
+        root = ROOT / "themes" / "grub-closure"
         pf2_names = set()
-        for f in tdir.glob("*.pf2"):
+        for f in (root / "fonts").glob("*.pf2"):
             raw = f.read_bytes()
             idx = raw.index(b"NAME")
             ln = int.from_bytes(raw[idx + 4 : idx + 8], "big")
             pf2_names.add(raw[idx + 8 : idx + 8 + ln].decode("latin-1").rstrip("\x00"))
-        self.assertTrue(font_names)
-        for name in font_names:
-            self.assertIn(name, pf2_names, f"GRUB font '{name}' not found in the .pf2 files")
-        for pix in ("select_c.png", "select_w.png", "select_e.png", "background.png"):
-            self.assertTrue((tdir / pix).exists())
-        cfg = (ROOT / "archiso" / "grub" / "grub.cfg").read_text(encoding="utf-8")
-        self.assertIn("set theme=/boot/grub/themes/prts-crimson/theme.txt", cfg)
-        self.assertIn("loadfont", cfg)
+        for name in ("amiya", "ember", "veil"):
+            theme = (root / name / "theme.txt").read_text(encoding="utf-8")
+            self.assertIn('desktop-image: "background.png"', theme)
+            # GRUB rejects the whole theme on a percentage with a decimal point
+            self.assertNotRegex(theme, r"\d\.\d+%")
+            fonts = set(re.findall(r'font = "([^"]+)"', theme)) | set(re.findall(r'terminal-font: "([^"]+)"', theme))
+            self.assertTrue(fonts)
+            self.assertLessEqual(fonts, pf2_names, f"{name}: font missing from themes/grub-closure/fonts")
+            for pix in ("select_c.png", "select_w.png", "select_e.png", "background.png"):
+                self.assertTrue((root / name / pix).exists(), f"{name}: {pix}")
 
+    def test_live_menu_waits_for_a_choice(self) -> None:
+        for rel in ("grub/grub.cfg", "grub/loopback.cfg"):
+            cfg = (ROOT / "archiso" / rel).read_text(encoding="utf-8")
+            self.assertIn("set timeout=-1", cfg, rel)
+            self.assertIn("/boot/grub/themes/closure/", cfg, rel)
+            self.assertIn("loadfont", cfg, rel)
+        for cfg_file in (ROOT / "archiso" / "syslinux").glob("*.cfg"):
+            lines = cfg_file.read_text(encoding="utf-8").splitlines()
+            self.assertFalse([line for line in lines if line.startswith("TIMEOUT ")], cfg_file.name)
+        # the only countdown left is the one the automated tests ask for with their SMBIOS product name
+        cfg = (ROOT / "archiso" / "grub" / "grub.cfg").read_text(encoding="utf-8")
+        self.assertEqual(
+            [line for line in cfg.splitlines() if "set timeout=" in line and "-1" not in line],
+            ['if [ "$closure_product" = closure-autoboot ]; then set timeout=3; fi'],
+        )
 
 class TestLabwcQuickshellSddmStack(unittest.TestCase):
     """Wayland UI stack contract: labwc rc.xml, themerc, Quickshell QML, SDDM theme, sysinfo & closure-ws."""
@@ -399,7 +413,7 @@ class TestLabwcQuickshellSddmStack(unittest.TestCase):
 
     def test_installer_dual_mode_and_theme(self) -> None:
         inst = (ROOT / "installer" / "install-closure-os.sh").read_text(encoding="utf-8")
-        for token in ("--mode", "full-disk", "partition", "--efi", "bios_grub", "GRUB_THEME", "prts-crimson", "os-prober"):
+        for token in ("--mode", "full-disk", "partition", "--efi", "bios_grub", "closure-boot-apply --installer"):
             self.assertIn(token, inst)
         res = subprocess.run(["bash", "-n", str(ROOT / "installer" / "install-closure-os.sh")], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)

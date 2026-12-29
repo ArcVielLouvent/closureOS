@@ -1,0 +1,14 @@
+# Applies the Closure OS boot setup after an update changed it (or after grub re-enabled its own scripts).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/closure-os/boot/*
+Target = usr/share/grub/themes/closure/*
+Target = usr/share/plymouth/themes/prts-crimson/*
+Target = etc/grub.d/*
+
+[Action]
+Description = Updating the Closure OS boot menu...
+When = PostTransaction
+Exec = /usr/lib/closure-os/boot/closure-boot-apply

@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Puts the Closure OS boot setup in place on an installed system. Run by the installer after grub-install,
+# and by the pacman hook after every update that touches the boot menu, the themes or the boot animation,
+# so a fix reaches an existing installation without reinstalling.
+#
+#   closure-boot-apply [--installer]
+#
+# Nothing is replaced until the new menu has been generated and checked: a failure leaves the old one.
+set -euo pipefail
+
+INSTALLER=0
+[[ "${1:-}" == "--installer" ]] && INSTALLER=1
+
+# Every path can be redirected, so the whole script can be tested on a scratch tree
+R="${CLOSURE_APPLY_ROOT:-}"
+ETC="${R}/etc"
+BOOT="${R}/boot"
+ESP="${R}/boot/efi"
+STATE="${R}/var/lib/closure-os"
+THEMES_SRC="${R}/usr/share/grub/themes/closure"
+PLYMOUTH_SRC="${R}/usr/share/plymouth/themes/prts-crimson"
+GRUB_CFG="${BOOT}/grub/grub.cfg"
+
+say() { echo "closure-boot-apply: $*"; }
+
+# The live medium has no boot menu of its own to update (the installer chroot sees /run/archiso too)
+if [[ "${INSTALLER}" -eq 0 && -d "${R}/run/archiso" ]]; then
+    exit 0
+fi
+[[ "${CLOSURE_APPLY_ROOT:-}" || "${EUID}" -eq 0 ]] || { say "must run as root" >&2; exit 1; }
+mkdir -p "${STATE}"
+
+set_default() { # set_default KEY VALUE in /etc/default/grub
+    local file="${ETC}/default/grub"
+    mkdir -p "${ETC}/default"
+    touch "${file}"
+    if grep -q "^$1=" "${file}"; then
+        sed -i "s|^$1=.*|$1=$2|" "${file}"
+    else
+        echo "$1=$2" >>"${file}"
+    fi
+}
+
+# Older installations have no time zone and show UTC. Set once; later choices are the user's.
+migrate_clock() {
+    [[ -e "${STATE}/timezone-configured" ]] && return 0
+    local current
+    current="$(readlink "${ETC}/localtime" 2>/dev/null || true)"
+    if [[ -z "${current}" || "${current}" == *UTC ]]; then
+        ln -sfn /usr/share/zoneinfo/Asia/Jakarta "${ETC}/localtime"
+        say "time zone set to Asia/Jakarta (change it in Control Hub, Date and time)"
+        if lsblk -rno FSTYPE 2>/dev/null | grep -qx ntfs; then
+            printf '0.0 0 0.0\n0\nLOCAL\n' >"${ETC}/adjtime"
+            say "Windows found: the hardware clock is kept in local time"
+        fi
+    fi
+    touch "${STATE}/timezone-configured"
+}
+
+enable_units() {
+    command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl enable closure-boot-load.service systemd-timesyncd.service >/dev/null 2>&1 || true
+}
+
+build_menu() {
+    command -v grub-mkconfig >/dev/null 2>&1 || return 0
+    [[ -d "${BOOT}/grub" ]] || return 0
+
+    if [[ -d "${THEMES_SRC}" ]]; then
+        rm -rf "${BOOT}/grub/themes/closure"
+        mkdir -p "${BOOT}/grub/themes"
+        cp -r "${THEMES_SRC}" "${BOOT}/grub/themes/closure"
+    fi
+    if [[ -d "${ESP}/EFI" ]]; then
+        mkdir -p "${ESP}/EFI/closure"
+        [[ -f "${ESP}/EFI/closure/grubenv" ]] || grub-editenv "${ESP}/EFI/closure/grubenv" create
+    fi
+
+    set_default GRUB_TIMEOUT -1
+    set_default GRUB_TIMEOUT_STYLE menu
+    set_default GRUB_GFXMODE '"1366x768,1280x720,auto"'
+    set_default GRUB_GFXPAYLOAD_LINUX keep
+    set_default GRUB_TERMINAL_OUTPUT gfxterm
+    set_default GRUB_DISABLE_OS_PROBER true # 35_closure_systems looks for other systems at every boot
+    sed -i '/^GRUB_THEME=/d' "${ETC}/default/grub"
+
+    # Closure's own scripts replace these. A grub update makes them executable again; the hook reruns us.
+    local replaced=() name script
+    for name in 10_linux 30_uefi-firmware 45_closure_recovery; do
+        script="${ETC}/grub.d/${name}"
+        if [[ -x "${script}" ]]; then
+            chmod a-x "${script}"
+            replaced+=("${script}")
+        fi
+    done
+
+    local fresh="${GRUB_CFG}.new"
+    if grub-mkconfig -o "${fresh}" && grep -q 'vmlinuz-linux-zen' "${fresh}" &&
+        grep -q -- '--id closure ' "${fresh}" && grub-script-check "${fresh}"; then
+        mv -f "${fresh}" "${GRUB_CFG}"
+        rm -f "${ETC}/grub.d/45_closure_recovery" # written by the old installer, now part of the menu
+        say "boot menu updated"
+    else
+        rm -f "${fresh}"
+        for script in "${replaced[@]}"; do chmod a+x "${script}"; done
+        say "the new boot menu failed its check; the previous menu was kept" >&2
+        return 1
+    fi
+}
+
+# A firmware entry of its own, first in the boot order, so every power-on shows the menu instead of going
+# straight to Windows. Made once: if the user reorders the firmware boot list, updates leave it alone.
+firmware_entry() {
+    [[ -d "${R}/sys/firmware/efi" ]] || return 0
+    command -v efibootmgr >/dev/null 2>&1 || return 0
+    [[ -e "${STATE}/boot-entry-created" ]] && return 0
+    local source disk partition loader
+    source="$(findmnt -no SOURCE "${ESP}" 2>/dev/null || true)"
+    [[ -n "${source}" ]] || return 0
+    disk="/dev/$(lsblk -no PKNAME "${source}" | head -n1)"
+    partition="$(cat "/sys/class/block/${source##*/}/partition" 2>/dev/null || true)"
+    [[ -b "${disk}" && -n "${partition}" ]] || return 0
+    # a partition-mode installation already got its entry from grub-install
+    if efibootmgr 2>/dev/null | grep -qi 'ClosureOS'; then
+        touch "${STATE}/boot-entry-created"
+        return 0
+    fi
+    loader='\EFI\BOOT\BOOTX64.EFI'
+    [[ -f "${ESP}/EFI/BOOT/BOOTX64.EFI" ]] || loader='\EFI\ClosureOS\grubx64.efi'
+    if efibootmgr --create --disk "${disk}" --part "${partition}" --label "Closure OS" --loader "${loader}" \
+        >/dev/null 2>&1; then
+        touch "${STATE}/boot-entry-created"
+        say "added 'Closure OS' as the first firmware boot entry"
+    else
+        say "the firmware did not accept a boot entry; choose the disk in the boot menu (F12)"
+    fi
+}
+
+# The boot animation lives inside the initramfs, which pacman does not rebuild for theme changes
+refresh_initramfs() {
+    [[ -d "${PLYMOUTH_SRC}" ]] || return 0
+    command -v mkinitcpio >/dev/null 2>&1 || return 0
+    local now
+    now="$(cd "${PLYMOUTH_SRC}" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+    [[ "$(cat "${STATE}/plymouth.sha256" 2>/dev/null || true)" == "${now}" ]] && return 0
+    # the installer has just built the initramfs from these very files
+    if [[ "${INSTALLER}" -eq 0 ]]; then
+        say "rebuilding the initramfs for the new boot animation"
+        mkinitcpio -P
+    fi
+    echo "${now}" >"${STATE}/plymouth.sha256"
+}
+
+migrate_clock
+enable_units
+refresh_initramfs
+build_menu
+firmware_entry

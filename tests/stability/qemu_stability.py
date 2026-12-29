@@ -180,7 +180,7 @@ class Guest:
         deadline = time.time() + timeout
         # Type nothing until the system itself talks on the serial port: UEFI firmware hands serial input to
         # GRUB, where the "e" of an early "echo" opens the entry editor and the machine never boots.
-        self.read_until(SERIAL_READY, timeout * 0.7)
+        self.choose_boot_entry(timeout * 0.7)
         while time.time() < deadline:
             self.ser.sendall(b"\necho CLX_\"\"UP\n")
             if self.read_until(r"CLX_UP", 8):
@@ -188,6 +188,18 @@ class Guest:
                 return
         self.screenshot("boot-timeout")
         raise RuntimeError("no root shell on the serial console (boot failed or hung)")
+
+    def choose_boot_entry(self, timeout: float) -> None:
+        """The boot menu never starts anything by itself: press Enter on the real keyboard until the system talks.
+
+        More than once on purpose: the menu may not be up yet, and a default inside a submenu needs two.
+        """
+        deadline = time.time() + timeout
+        for pause in (8, 8, 12, 20, 30):
+            if self.read_until(SERIAL_READY, pause * (1 if KVM else 3)):
+                return
+            self.key("ret")
+        self.read_until(SERIAL_READY, max(0.0, deadline - time.time()))
 
     def run(self, cmd: str, timeout: float = 120) -> Tuple[int, str]:
         self.count += 1
@@ -344,9 +356,8 @@ def machine_matrix(base: Path, work: Path, art: Path) -> None:
 
 
 def recovery_entries(base: Path, work: Path, art: Path) -> None:
-    for name, title, marker in (("safe-graphics", "Closure OS (safe graphics)", "nomodeset"),
-                                ("old-radeon-lts", "Closure OS (old Radeon Vulkan: HD 7000 / R7 / R9 200)",
-                                 "amdgpu.si_support=1")):
+    for name, title, marker in (("safe-graphics", "closure-recovery>closure-safe", "nomodeset"),
+                                ("old-radeon-lts", "closure-recovery>closure-radeon", "amdgpu.si_support=1")):
         g = boot(name, overlay(base, work, name), work, art, firmware="bios", bus="usb")
         try:
             # grub.cfg assigns the default in several branches; the last assignment wins

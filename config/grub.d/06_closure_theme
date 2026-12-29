@@ -1,0 +1,3 @@
+#!/bin/sh
+# Closure OS boot menu section (see /usr/lib/closure-os/boot/grub-menu.sh)
+exec /usr/lib/closure-os/boot/grub-menu.sh theme

@@ -195,6 +195,23 @@ def wait_for_serial_regex(
     return None, captured
 
 
+def menu_keys(qmp: QmpClient, capture, has_kvm: bool):
+    """A tick that records the screen and presses Enter a few times while the boot menu can be up.
+
+    The live menu has no countdown, so nothing boots until a key is pressed.
+    """
+    started = time.time()
+    due = [5.0, 10.0, 20.0, 35.0] if has_kvm else [10.0, 25.0, 45.0, 70.0, 100.0]
+
+    def tick() -> None:
+        capture()
+        if due and time.time() - started >= due[0]:
+            due.pop(0)
+            qmp.execute("send-key", {"keys": [{"type": "qcode", "data": "ret"}]})
+
+    return tick
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run full Closure OS E2E suite inside QEMU")
     parser.add_argument("--iso", required=True, help="Path to built closure-os-*.iso")
@@ -259,7 +276,8 @@ def main() -> int:
             recorder = BootRecorder(qmp, shots_dir)
             boot_re = re.compile(r"root@closure-os")
             m_boot, _ = wait_for_serial_regex(
-                ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf, tick=recorder.capture
+                ser, boot_re, timeout_s=args.boot_timeout, log_file=slog, line_buf=line_buf,
+                tick=menu_keys(qmp, recorder.capture, has_kvm)
             )
             # the Reveal plays after the console is up, while plymouth-quit hands over to the login screen
             for _ in range(12):
