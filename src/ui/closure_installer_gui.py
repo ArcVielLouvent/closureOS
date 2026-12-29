@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple
 VALID_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$")
 VALID_USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 LOGO_PATH = Path("/usr/share/closure-os/icons/closure-logo-64.png")
+ZONEINFO = Path("/usr/share/zoneinfo")
+DEFAULT_TIMEZONE = "Asia/Jakarta"
 
 PROTECTED_MOUNTPOINTS = (
     "/",
@@ -95,7 +97,28 @@ def validate_install_params(disk_path: str, hostname: str, username: str, passwo
     return errors
 
 
-def build_install_argv(disk: str, hostname: str, username: str, profile: str) -> List[str]:
+def list_timezones(table: Optional[Path] = None) -> List[str]:
+    """Zone names from the tz database table, sorted; a short list if the table is missing."""
+    for candidate in [table] if table else [ZONEINFO / "zone1970.tab", ZONEINFO / "zone.tab"]:
+        try:
+            lines = candidate.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        zones = {cols[2] for cols in (ln.split("\t") for ln in lines if not ln.startswith("#")) if len(cols) > 2}
+        if zones:
+            return sorted(zones | {"UTC"})
+    return [DEFAULT_TIMEZONE, "Asia/Makassar", "Asia/Jayapura", "UTC"]
+
+
+def default_timezone(localtime: Path = Path("/etc/localtime")) -> str:
+    """The zone of the running system, unless that is the live image's plain UTC."""
+    target = str(localtime.resolve()) if localtime.exists() else ""
+    name = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else ""
+    return name if name and name not in ("UTC", "Etc/UTC") else DEFAULT_TIMEZONE
+
+
+def build_install_argv(disk: str, hostname: str, username: str, profile: str,
+                       timezone: str = DEFAULT_TIMEZONE) -> List[str]:
     """Builds Polkit-aligned argv invoking /usr/local/bin/install-closure-os directly (no env wrapper)."""
     return [
         "pkexec",
@@ -107,6 +130,8 @@ def build_install_argv(disk: str, hostname: str, username: str, profile: str) ->
         username,
         "--profile",
         profile,
+        "--timezone",
+        timezone,
         "--password-stdin",
         disk,
     ]
@@ -115,6 +140,11 @@ def build_install_argv(disk: str, hostname: str, username: str, profile: str) ->
 PHASE_RE = re.compile(r"^\[([1-6])/6\]\s*(.*)")
 PHASE_TITLES = {1: "Partitioning the disk", 2: "Copying Closure OS", 3: "Creating backup swap",
                 4: "Creating your account", 5: "Setting up boot and drivers", 6: "Done"}
+
+
+def firmware_notices(log: str) -> int:
+    """How many mkinitcpio "Possibly missing firmware" warnings the installer log holds."""
+    return log.count("Possibly missing firmware for module")
 
 
 def disk_label(disk: Dict[str, str]) -> str:
@@ -172,13 +202,19 @@ def launch_installer_gui() -> int:
     profile_combo.append("desktop", "Desktop (recommended)")
     profile_combo.append("server", "Headless server (no graphical desktop)")
     profile_combo.set_active(0)
+    zone_combo = Gtk.ComboBoxText()
+    for zone in list_timezones():
+        zone_combo.append(zone, zone.replace("_", " "))
+    if not zone_combo.set_active_id(default_timezone()):
+        zone_combo.set_active(0)
     refresh = Gtk.Button(label="Rescan")
     disk_row = Gtk.Box(spacing=8)
     disk_row.pack_start(disk_combo, True, True, 0)
     disk_row.pack_start(refresh, False, False, 0)
     for row, (text, widget) in enumerate((("Target disk", disk_row), ("Computer name", host_entry),
                                           ("User name", user_entry), ("Password", pass_entry),
-                                          ("Confirm password", conf_entry), ("Profile", profile_combo))):
+                                          ("Confirm password", conf_entry), ("Time zone", zone_combo),
+                                          ("Profile", profile_combo))):
         grid.attach(Gtk.Label(label=text, xalign=0), 0, row, 1, 1)
         widget.set_hexpand(True)
         grid.attach(widget, 1, row, 1, 1)
@@ -238,7 +274,15 @@ def launch_installer_gui() -> int:
             bar.set_text(step[1])
         return False
 
+    def explain_firmware() -> None:
+        count = firmware_notices(log_buf.get_text(log_buf.get_start_iter(), log_buf.get_end_iter(), False))
+        if count:
+            append_log(f"Note: the {count} \"missing firmware\" warnings above are normal. They name drivers for "
+                       "hardware this PC does not have, kept in the backup boot image so the disk can move to "
+                       "another computer.")
+
     def finished(code: int) -> bool:
+        explain_firmware()
         if code == 0:
             bar.set_fraction(1.0)
             bar.set_text("Installed. Restart and pick this disk in the boot menu.")
@@ -259,6 +303,7 @@ def launch_installer_gui() -> int:
         disk = disk_combo.get_active_id() or ""
         hostname, username = host_entry.get_text().strip(), user_entry.get_text().strip()
         password, profile = pass_entry.get_text(), profile_combo.get_active_id() or "desktop"
+        timezone = zone_combo.get_active_id() or DEFAULT_TIMEZONE
         errors = validate_install_params(disk, hostname, username, password, conf_entry.get_text())
         if errors:
             ask(Gtk.MessageType.ERROR, Gtk.ButtonsType.OK, "Please check the form", "\n".join(errors))
@@ -274,7 +319,7 @@ def launch_installer_gui() -> int:
 
         def worker() -> None:
             try:
-                proc = subprocess.Popen(build_install_argv(disk, hostname, username, profile), stdin=subprocess.PIPE,
+                proc = subprocess.Popen(build_install_argv(disk, hostname, username, profile, timezone), stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 assert proc.stdin is not None and proc.stdout is not None
                 proc.stdin.write(password + "\n")

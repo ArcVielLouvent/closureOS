@@ -27,6 +27,7 @@ USERNAME_VAL="${CLOSURE_USERNAME:-closure}"
 PASSWORD_VAL="${CLOSURE_PASSWORD:-closure}"
 INITIAL_PROFILE="${CLOSURE_INITIAL_PROFILE:-desktop}"
 PASSWORD_STDIN=0
+TIMEZONE_VAL="${CLOSURE_TIMEZONE:-Asia/Jakarta}"
 TARGET=""
 EFI_OPT=""
 
@@ -34,7 +35,7 @@ usage() {
     cat >&2 <<USAGE
 Usage:
   sudo install-closure-os [--yes] [--hostname NAME] [--username USER] [--profile desktop|server]
-                          [--password-stdin] <disk>                                  # full-disk
+                          [--timezone Area/City] [--password-stdin] <disk>          # full-disk
   sudo install-closure-os --mode partition --efi <ESP-partition> [options...] <root-partition>   # partition-only
 USAGE
 }
@@ -49,6 +50,7 @@ while [[ $# -gt 0 ]]; do
         --username) USERNAME_VAL="${2:-closure}"; shift 2 ;;
         --profile) INITIAL_PROFILE="${2:-desktop}"; shift 2 ;;
         --password-stdin) PASSWORD_STDIN=1; shift ;;
+        --timezone) TIMEZONE_VAL="${2:-}"; shift 2 ;;
         --help|-h) usage; exit 0 ;;
         /dev/*) TARGET="$1"; shift ;;
         *) echo "Unknown argument: $1" >&2; usage; exit 2 ;;
@@ -78,6 +80,9 @@ if ! [[ "${HOSTNAME_VAL}" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]]; then
 fi
 if ! [[ "${USERNAME_VAL}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
     echo "Invalid username: ${USERNAME_VAL}" >&2; exit 2
+fi
+if ! [[ "${TIMEZONE_VAL}" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f "/usr/share/zoneinfo/${TIMEZONE_VAL}" ]]; then
+    echo "Unknown time zone: ${TIMEZONE_VAL}" >&2; exit 2
 fi
 if [[ "${INITIAL_PROFILE}" != "desktop" && "${INITIAL_PROFILE}" != "server" ]]; then
     echo "Invalid profile: ${INITIAL_PROFILE}" >&2; exit 2
@@ -116,6 +121,13 @@ else
     DISK="/dev/$(lsblk -no PKNAME "${TARGET}" | head -n1)"
 fi
 
+# Windows keeps the hardware clock in local time. If a Windows disk is in this PC, Linux must do the same,
+# or each system shifts the other's clock by the time-zone offset.
+RTC_MODE="UTC"
+if lsblk -rno PKNAME,FSTYPE 2>/dev/null | awk -v skip="${DISK##*/}" '$2 == "ntfs" && $1 != skip { f = 1 } END { exit !f }'; then
+    RTC_MODE="LOCAL"
+fi
+
 echo "=== Closure OS 1.0 (PRTS-Crimson // Arch Linux Minimal) Installer ==="
 echo "Mode        : ${MODE}"
 echo "Target      : ${TARGET}"
@@ -124,6 +136,7 @@ echo "Firmware    : $([[ ${UEFI} -eq 1 ]] && echo UEFI || echo BIOS)"
 echo "Hostname    : ${HOSTNAME_VAL}"
 echo "Username    : ${USERNAME_VAL} (admin group: wheel)"
 echo "Profile     : ${INITIAL_PROFILE}"
+echo "Time zone   : ${TIMEZONE_VAL} (hardware clock in ${RTC_MODE})"
 
 if [[ "${AUTO_YES}" -ne 1 ]]; then
     if [[ "${MODE}" == "full-disk" ]]; then
@@ -134,6 +147,23 @@ if [[ "${AUTO_YES}" -ne 1 ]]; then
     read -r -p "Type 'INSTALL-CLOSURE' to continue: " CONFIRM
     [[ "${CONFIRM}" == "INSTALL-CLOSURE" ]] || { echo "Aborted."; exit 1; }
 fi
+
+# Nothing on the target may stay mounted or swapped on while it is rewritten: a desktop that auto-mounted an
+# old partition would otherwise keep writing to it and damage the new system.
+release_target() {
+    local part point
+    local parts=("${TARGET}")
+    [[ "${MODE}" == "full-disk" ]] && mapfile -t parts < <(lsblk -lnpo NAME "${DISK}")
+    for part in "${parts[@]}"; do
+        swapoff "${part}" 2>/dev/null || true
+        while IFS= read -r point; do
+            [[ -n "${point}" ]] || continue
+            umount -R "$(printf '%b' "${point}")" 2>/dev/null ||
+                { echo "${part} is in use (${point}). Close the programs using it and try again." >&2; exit 1; }
+        done < <(findmnt -rno TARGET -S "${part}" | sort -r)
+    done
+}
+release_target
 
 BIOS_PART=""
 if [[ "${MODE}" == "full-disk" ]]; then
@@ -165,7 +195,7 @@ fi
 MNT="/mnt/closure-install"
 cleanup_mnt() {
     set +e
-    for d in dev/pts dev proc sys run; do
+    for d in sys/firmware/efi/efivars dev/pts dev proc sys run; do
         mountpoint -q "${MNT}/${d}" && umount -lf "${MNT}/${d}" 2>/dev/null || true
     done
     mountpoint -q "${MNT}/boot/efi" && umount -lf "${MNT}/boot/efi" 2>/dev/null || true
@@ -251,12 +281,6 @@ rm -f "${MNT}"/etc/sddm.conf.d/9?-e2e-*.conf
 mkdir -p "${MNT}/var/lib/closure-os"
 touch "${MNT}/var/lib/closure-os/.initialized"
 
-# PRTS-Crimson GRUB theme for the installed system
-mkdir -p "${MNT}/boot/grub/themes/prts-crimson"
-if [[ -d "${MNT}/usr/share/grub/themes/prts-crimson" ]]; then
-    cp -a "${MNT}/usr/share/grub/themes/prts-crimson/." "${MNT}/boot/grub/themes/prts-crimson/"
-fi
-
 echo "[3/6] Creating 6GB backup swapfile (priority 10, secondary to zram priority 100)..."
 if [[ "${ROOT_FS}" == "btrfs" ]]; then
     SWAPFILE="/swap/swapfile"
@@ -292,24 +316,18 @@ cat > "${MNT}/etc/hosts" <<HOSTS
 127.0.1.1   ${HOSTNAME_VAL}.localdomain ${HOSTNAME_VAL}
 HOSTS
 
-echo "[5/6] Configuring Arch chroot (locale, user, SSH, mkinitcpio, PRTS-Crimson GRUB theme)..."
+echo "[5/6] Configuring Arch chroot (locale, user, SSH, mkinitcpio, boot menu)..."
 for d in dev dev/pts proc sys run; do
     mkdir -p "${MNT}/${d}"
     mount --bind "/${d}" "${MNT}/${d}"
 done
+# without this, nothing inside the chroot can create the firmware boot entry
+if [[ "${UEFI}" -eq 1 && -d "${MNT}/sys/firmware/efi/efivars" ]]; then
+    mount -t efivarfs efivarfs "${MNT}/sys/firmware/efi/efivars" 2>/dev/null || true
+fi
 
 GRUB_ID_ARGS="--bootloader-id=ClosureOS"
 [[ "${MODE}" == "full-disk" ]] && GRUB_ID_ARGS="--bootloader-id=ClosureOS --removable"
-OSPROBER="true"
-[[ "${MODE}" == "partition" ]] && OSPROBER="false"
-
-# used by the recovery boot entries written inside the chroot
-ROOTFLAGS=""
-BOOTDIR="/boot"
-if [[ "${ROOT_FS}" == "btrfs" ]]; then
-    ROOTFLAGS="rootflags=subvol=@"
-    BOOTDIR="/@/boot"
-fi
 
 chroot "${MNT}" /bin/bash -e <<CHROOT_EOF
 locale-gen || true
@@ -319,6 +337,12 @@ if ! id -u "${USERNAME_VAL}" >/dev/null 2>&1; then
 else
     usermod -aG wheel,audio,video,storage,optical,rfkill,sshusers "${USERNAME_VAL}"
 fi
+ln -sfn /usr/share/zoneinfo/${TIMEZONE_VAL} /etc/localtime
+printf '0.0 0 0.0\n0\n%s\n' "${RTC_MODE}" > /etc/adjtime
+mkdir -p /var/lib/closure-os
+touch /var/lib/closure-os/timezone-configured
+systemctl enable systemd-timesyncd.service || true
+
 printf '%s:%s\n' "${USERNAME_VAL}" "${PASSWORD_VAL}" | chpasswd
 printf 'root:%s\n' "${PASSWORD_VAL}" | chpasswd
 
@@ -329,6 +353,7 @@ chmod 440 /etc/sudoers.d/closure
 # Live-ISO settings must not survive either: it ignores the lid and suspend keys, and keeps the pacman
 # keyring in RAM. This machine gets a keyring of its own, or pacman rejects every repository package.
 rm -f /etc/systemd/logind.conf.d/do-not-suspend.conf
+rm -rf /etc/systemd/system/pacman-init.service.d
 rm -f /etc/systemd/system/etc-pacman.d-gnupg.mount /etc/systemd/system/pacman-init.service /etc/systemd/system/multi-user.target.wants/pacman-init.service /etc/systemd/system/sound.target.wants/livecd-alsa-unmuter.service
 pacman-key --init
 pacman-key --populate archlinux
@@ -362,7 +387,8 @@ if [[ "${INITIAL_PROFILE}" == "server" ]]; then
     systemctl disable sddm.service bluetooth.service || true
 fi
 
-# GRUB: PRTS-Crimson theme, native screen resolution, menu visible for 5 seconds
+# Kernel command line; the menu itself (no countdown, themes, other systems, recovery entries) is put in
+# place by closure-boot-apply below, the same program that updates it later.
 set_grub() { # set_grub KEY VALUE
     if grep -q "^\$1=" /etc/default/grub 2>/dev/null; then
         sed -i "s|^\$1=.*|\$1=\$2|" /etc/default/grub
@@ -375,13 +401,6 @@ set_grub GRUB_CMDLINE_LINUX_DEFAULT '"quiet splash plymouth.ignore-serial-consol
 # slow USB enclosures: maximum wait for the root disk, no delay when it is already there
 set_grub GRUB_CMDLINE_LINUX '"rootdelay=30"'
 set_grub GRUB_DISTRIBUTOR '"Closure OS"'
-set_grub GRUB_TIMEOUT 5
-set_grub GRUB_TIMEOUT_STYLE menu
-set_grub GRUB_GFXMODE '"auto"'
-set_grub GRUB_GFXPAYLOAD_LINUX keep
-set_grub GRUB_TERMINAL_OUTPUT gfxterm
-set_grub GRUB_THEME /boot/grub/themes/prts-crimson/theme.txt
-set_grub GRUB_DISABLE_OS_PROBER ${OSPROBER}
 
 # Update safety: snap-pac snapshots before and after every pacman transaction
 if [[ "${ROOT_FS}" == "btrfs" ]]; then
@@ -424,31 +443,35 @@ else
     grub-install --target=i386-pc --force "${DISK}" || true
 fi
 
-# Recovery entries for a PC whose graphics misbehave with the defaults. Safe graphics loads no GPU driver,
-# so GRUB has to set a video mode (gfxpayload) or Linux gets a text console and no desktop can start.
 # The live medium keeps its journal in RAM; an installed system must keep logs across reboots.
 rm -f /etc/systemd/journald.conf.d/volatile-storage.conf
 mkdir -p /var/log/journal
-cat > /etc/grub.d/45_closure_recovery <<ENTRIES
-#!/bin/sh
-exec tail -n +3 \\\$0
-menuentry "Closure OS (safe graphics)" --class closure {
-    load_video
-    set gfxpayload=1024x768x32,1024x768,auto
-    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
-    linux ${BOOTDIR}/vmlinuz-linux-zen root=UUID=${ROOT_UUID} rw ${ROOTFLAGS} rootdelay=30 nomodeset
-    initrd ${BOOTDIR}/initramfs-linux-zen-fallback.img
-}
-menuentry "Closure OS (old Radeon Vulkan: HD 7000 / R7 / R9 200)" --class closure {
-    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
-    linux ${BOOTDIR}/vmlinuz-linux-lts root=UUID=${ROOT_UUID} rw ${ROOTFLAGS} rootdelay=30 radeon.si_support=0 radeon.cik_support=0 amdgpu.si_support=1 amdgpu.cik_support=1
-    initrd ${BOOTDIR}/initramfs-linux-lts.img
-}
-ENTRIES
-chmod 755 /etc/grub.d/45_closure_recovery
-grub-mkconfig -o /boot/grub/grub.cfg
-grep -q vmlinuz-linux-zen /boot/grub/grub.cfg || { echo "GRUB menu has no Closure OS kernel; installation failed." >&2; exit 1; }
+/usr/lib/closure-os/boot/closure-boot-apply --installer
 CHROOT_EOF
+
+echo "[verify] Reading back what was written to ${DISK}..."
+verify_fail() {
+    echo "Verification failed: $*. The disk, cable or USB enclosure may not be writing reliably;" >&2
+    echo "try another port or cable and run the installation again." >&2
+    exit 1
+}
+sync
+echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || true # read from the disk, not from memory
+for file in boot/vmlinuz-linux-zen boot/initramfs-linux-zen.img boot/initramfs-linux-zen-fallback.img boot/grub/grub.cfg; do
+    [[ -s "${MNT}/${file}" ]] || verify_fail "${file} is missing or empty"
+done
+for module_dir in "${MNT}"/usr/lib/modules/*/; do
+    [[ "$(cat "${module_dir}pkgbase" 2>/dev/null)" == "linux-zen" ]] || continue
+    cmp -s "${module_dir}vmlinuz" "${MNT}/boot/vmlinuz-linux-zen" || verify_fail "the kernel reads back differently"
+done
+grep -q "${ROOT_UUID}" "${MNT}/boot/grub/grub.cfg" || verify_fail "the boot menu does not point at this disk"
+if [[ "${MODE}" == "full-disk" ]]; then
+    [[ -s "${MNT}/boot/efi/EFI/BOOT/BOOTX64.EFI" ]] || verify_fail "the UEFI boot file is missing"
+fi
+if [[ "${ROOT_FS}" == "btrfs" ]]; then
+    btrfs scrub start -B "${MNT}" || verify_fail "the file system check found damaged data"
+fi
+sync
 
 cleanup_mnt
 trap - EXIT

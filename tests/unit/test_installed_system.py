@@ -3,11 +3,14 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src" / "ui"))
+import closure_installer_gui as installer_gui  # noqa: E402
 UNITS = "etc/systemd/system"
 # symlinks and files the archiso "releng" skeleton brings along (seen on a disk installed from the release ISO)
 RELENG_LEFTOVERS = (
@@ -77,3 +80,29 @@ class InstallerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTimeZone(unittest.TestCase):
+    """The first hardware report showed 03.20 at 10.20 local: nothing ever set a time zone."""
+
+    def test_the_gui_passes_a_zone_and_never_defaults_to_the_live_utc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "localtime"
+            self.assertEqual(installer_gui.default_timezone(link), "Asia/Jakarta")
+            zone = Path(tmp) / "zoneinfo" / "Europe"
+            zone.mkdir(parents=True)
+            (zone / "Berlin").write_text("x")
+            link.symlink_to(zone / "Berlin")
+            self.assertEqual(installer_gui.default_timezone(link), "Europe/Berlin")
+        argv = installer_gui.build_install_argv("/dev/sda", "h", "u", "desktop", "Asia/Makassar")
+        self.assertEqual(argv[argv.index("--timezone") + 1], "Asia/Makassar")
+
+    def test_the_installer_sets_the_zone_and_keeps_windows_clock_right(self) -> None:
+        script = (ROOT / "installer" / "install-closure-os.sh").read_text(encoding="utf-8")
+        self.assertIn("ln -sfn /usr/share/zoneinfo/${TIMEZONE_VAL} /etc/localtime", script)
+        self.assertIn('RTC_MODE="LOCAL"', script)
+        self.assertIn("/etc/adjtime", script)
+
+    def test_firmware_warnings_are_counted_for_the_explanation(self) -> None:
+        log = "==> WARNING: Possibly missing firmware for module: 'aic94xx'\n" * 3
+        self.assertEqual(installer_gui.firmware_notices(log), 3)

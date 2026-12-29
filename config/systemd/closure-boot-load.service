@@ -1,0 +1,11 @@
+[Unit]
+Description=Closure OS boot load recorder (first minutes after power-on)
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/lib/closure-os/system/closure_boot_load.sh
+Nice=19
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

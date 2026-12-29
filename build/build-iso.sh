@@ -75,6 +75,9 @@ python3 -m compileall -q "${REPO_ROOT}/src" "${REPO_ROOT}/scripts" "${REPO_ROOT}
 bash -n \
     "${REPO_ROOT}/build/build-iso.sh" \
     "${REPO_ROOT}/installer/install-closure-os.sh" \
+    "${REPO_ROOT}/src/boot/closure-boot-apply" \
+    "${REPO_ROOT}/src/boot/grub-menu.sh" \
+    "${REPO_ROOT}/src/system/closure_boot_load.sh" \
     "${REPO_ROOT}/scripts/test-vm.sh" \
     "${REPO_ROOT}/shell/scripts/sysinfo.sh" \
     "${REPO_ROOT}/shell/scripts/closure-ws" \
@@ -101,7 +104,7 @@ for required in \
     assets/plymouth/blade-b-0.png \
     archiso/profiledef.sh \
     archiso/packages.x86_64 \
-    themes/grub-prts-crimson/theme.txt \
+    themes/grub-closure/veil/theme.txt \
     themes/plymouth-prts-crimson/prts-crimson.script \
     themes/sddm-prts-crimson/Main.qml \
     themes/labwc-prts-crimson/rc.xml \
@@ -222,9 +225,14 @@ mkdir -p "${PLY_DEST}"
 cp "${REPO_ROOT}/themes/plymouth-prts-crimson/"* "${PLY_DEST}/"
 cp -a "${REPO_ROOT}/assets/plymouth/"*.png "${PLY_DEST}/"
 
-# GRUB theme for installed systems (the installer copies it to /boot/grub/themes/prts-crimson)
-mkdir -p "${AIROOTFS}/usr/share/grub/themes/prts-crimson"
-cp "${REPO_ROOT}/themes/grub-prts-crimson/"* "${AIROOTFS}/usr/share/grub/themes/prts-crimson/"
+# Boot menu of installed systems: themes, generator, update hook (closure-boot-apply puts them in place)
+mkdir -p "${AIROOTFS}/usr/share/grub/themes/closure" "${AIROOTFS}/usr/lib/closure-os/boot" \
+    "${AIROOTFS}/etc/grub.d" "${AIROOTFS}/usr/share/libalpm/hooks"
+cp -a "${REPO_ROOT}/themes/grub-closure/." "${AIROOTFS}/usr/share/grub/themes/closure/"
+install -m755 "${REPO_ROOT}/src/boot/closure-boot-apply" "${REPO_ROOT}/src/boot/grub-menu.sh" \
+    "${AIROOTFS}/usr/lib/closure-os/boot/"
+install -m755 "${REPO_ROOT}/config/grub.d/"* "${AIROOTFS}/etc/grub.d/"
+cp "${REPO_ROOT}/config/pacman-hooks/95-closure-boot.hook" "${AIROOTFS}/usr/share/libalpm/hooks/"
 
 # SDDM PRTS-Crimson (phase 4, authentication)
 SDDM_DEST="${AIROOTFS}/usr/share/sddm/themes/prts-crimson"
@@ -275,7 +283,7 @@ cp -a "${REPO_ROOT}/src/auth/"*.py "${AIROOTFS}/usr/lib/closure-os/auth/"
 cp -a "${REPO_ROOT}/src/ui/"*.py "${AIROOTFS}/usr/lib/closure-os/ui/"
 cp -a "${REPO_ROOT}/src/compat/"*.py "${AIROOTFS}/usr/lib/closure-os/compat/"
 mkdir -p "${AIROOTFS}/usr/lib/closure-os/system" "${AIROOTFS}/usr/local/bin"
-cp -a "${REPO_ROOT}/src/system/closure_rollback.py" "${REPO_ROOT}/src/system/closure_update.py" "${AIROOTFS}/usr/lib/closure-os/system/"
+cp -a "${REPO_ROOT}/src/system/closure_rollback.py" "${REPO_ROOT}/src/system/closure_update.py" "${REPO_ROOT}/src/system/closure_boot_load.sh" "${AIROOTFS}/usr/lib/closure-os/system/"
 cat > "${AIROOTFS}/usr/local/bin/closure-update" <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /usr/lib/closure-os/system/closure_update.py "$@"
@@ -440,6 +448,11 @@ cp "${REPO_ROOT}/config/systemd/closure-apps.slice" "${AIROOTFS}/etc/systemd/sys
 cp "${REPO_ROOT}/config/systemd/closure-background.slice" "${AIROOTFS}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-services.slice" "${AIROOTFS}/etc/systemd/system/"
 cp "${REPO_ROOT}/config/systemd/closure-proton.slice" "${AIROOTFS}/etc/systemd/system/"
+cp "${REPO_ROOT}/config/systemd/closure-boot-load.service" "${AIROOTFS}/etc/systemd/system/"
+ln -sfn /etc/systemd/system/closure-boot-load.service "${AIROOTFS}/etc/systemd/system/multi-user.target.wants/closure-boot-load.service"
+
+# Local time instead of UTC on the live desktop; the installer asks again for the installed system
+ln -sfn /usr/share/zoneinfo/Asia/Jakarta "${AIROOTFS}/etc/localtime"
 
 # Enable core system services & default graphical target via ArchISO systemd symlinks
 ln -sfn /usr/lib/systemd/system/graphical.target "${AIROOTFS}/etc/systemd/system/default.target"
@@ -573,13 +586,26 @@ if command -v makepkg >/dev/null 2>&1; then
         "${AIROOTFS}/usr/share/closure-os/repo/"
 fi
 
-# 10. Bootloader and profile: GRUB (UEFI, PRTS-Crimson theme) + Syslinux (BIOS) + profiledef from archiso/
+# 10. Bootloader and profile: GRUB (UEFI, three rotating themes) + Syslinux (BIOS) + profiledef from archiso/
 # cow_spacesize=50% memperluas overlayfs Live (prefix Proton, stress test & update langsung)
 mkdir -p "${PROFILE_DIR}/grub" "${PROFILE_DIR}/syslinux"
 cp -a "${REPO_ROOT}/archiso/grub/." "${PROFILE_DIR}/grub/"
 cp -a "${REPO_ROOT}/archiso/syslinux/." "${PROFILE_DIR}/syslinux/"
-mkdir -p "${PROFILE_DIR}/grub/themes/prts-crimson"
-cp "${REPO_ROOT}/themes/grub-prts-crimson/"* "${PROFILE_DIR}/grub/themes/prts-crimson/"
+mkdir -p "${PROFILE_DIR}/grub/themes/closure"
+cp -a "${REPO_ROOT}/themes/grub-closure/." "${PROFILE_DIR}/grub/themes/closure/"
+# The live menu also offers the other systems on this computer, the installed Closure OS among them.
+live_menu() {
+    local section
+    for section in systems power; do
+        CLOSURE_ROOT_UUID=live CLOSURE_FS=iso9660 CLOSURE_BOOTDIR=/boot CLOSURE_ROOTFLAGS= \
+            bash "${REPO_ROOT}/src/boot/grub-menu.sh" "${section}"
+    done
+}
+live_menu > "${PROFILE_DIR}/closure-systems.cfg"
+sed -i -e "/^# @closure-systems@\$/r ${PROFILE_DIR}/closure-systems.cfg" -e '/^# @closure-systems@$/d' \
+    "${PROFILE_DIR}/grub/grub.cfg"
+rm -f "${PROFILE_DIR}/closure-systems.cfg"
+grep -q 'Windows Boot Manager' "${PROFILE_DIR}/grub/grub.cfg" || { echo "Error: live boot menu is incomplete." >&2; exit 1; }
 
 # 11. profiledef.sh — SquashFS xz + BCJ x86 (standar releng) menjaga ISO < 2 GiB (batas GitHub Release)
 if [[ "${CLOSURE_SQUASHFS_COMP}" == "zstd" ]]; then
