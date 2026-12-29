@@ -48,7 +48,7 @@ closure-mcp
 ## Repository layout
 
 ```
-assets/        wallpapers, sprites (Act I-III), icons, plymouth, source sheet and design references
+assets/        wallpapers, sprites (Act I-III), icons, boot animation (video + frames), source sheet and design references
 themes/        grub-, plymouth-, sddm-, labwc-prts-crimson
 shell/         Quickshell (/etc/xdg/quickshell/prts): shell.qml, Theme.qml, modules/, scripts/
 installer/     install-closure-os.sh (full disk and partition only)

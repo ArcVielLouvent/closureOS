@@ -100,8 +100,8 @@ for required in \
     assets/sprites/act2_victoria.png \
     assets/sprites/act3_prts.png \
     assets/icons/closure-emblem.svg \
-    assets/plymouth/emblem.png \
-    assets/plymouth/blade-b-0.png \
+    assets/plymouth/frame-1.png \
+    assets/plymouth/frame-240.png \
     archiso/profiledef.sh \
     archiso/packages.x86_64 \
     themes/grub-closure/veil/theme.txt \
@@ -219,7 +219,7 @@ done
 mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps"
 cp "${REPO_ROOT}/assets/icons/closure-emblem.svg" "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/closure-os.svg"
 
-# Plymouth PRTS-Crimson (Init -> Emblem/Loading -> Reveal)
+# Plymouth PRTS-Crimson: the boot animation video as frames (Init -> Loading -> Reveal)
 PLY_DEST="${AIROOTFS}/usr/share/plymouth/themes/prts-crimson"
 mkdir -p "${PLY_DEST}"
 cp "${REPO_ROOT}/themes/plymouth-prts-crimson/"* "${PLY_DEST}/"

@@ -1,3 +1,4 @@
+import re
 import sys
 import tempfile
 import unittest
@@ -40,14 +41,19 @@ class BootFramesTest(unittest.TestCase):
     def test_emblem_on_black_is_the_splash(self) -> None:
         self.assertTrue(boot_frames.is_splash(_emblem()))
 
-    def test_every_plymouth_emblem_size_on_a_real_screen_is_detected(self) -> None:
-        with Image.open(ROOT / "assets" / "plymouth" / "emblem.png") as emblem:
+    def test_frames_of_the_boot_animation_are_detected_on_real_screens(self) -> None:
+        script = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.script").read_text()
+        place = {int(n): (int(x), int(y)) for n, x, y in re.findall(r"fx\[(\d+)\] = (\d+); fy\[\d+\] = (\d+);", script)}
+        for n in (30, 60, 100, 134):  # intro, and the loading stretch a boot spends the most time in
+            with Image.open(ROOT / "assets" / "plymouth" / f"frame-{n}.png") as frame:
+                drawn = Image.new("RGB", (1366, 768))
+                drawn.paste(frame.convert("RGB"), place[n])
             for width, height in ((1280, 800), (1366, 768), (1920, 1080), (1024, 768)):
                 k = min(width / 1366, height / 768)
-                pet = emblem.convert("RGBA").resize((int(emblem.width * k), int(emblem.height * k)))
-                screen = Image.new("RGBA", (width, height), (0, 0, 0, 255))
-                screen.alpha_composite(pet, ((width - pet.width) // 2, (height - pet.height) // 2))
-                self.assertTrue(boot_frames.is_splash(screen), f"{width}x{height}")
+                shown = drawn.resize((int(1366 * k), int(768 * k)))
+                screen = Image.new("RGB", (width, height))
+                screen.paste(shown, ((width - shown.width) // 2, (height - shown.height) // 2))
+                self.assertTrue(boot_frames.is_splash(screen), f"frame {n} at {width}x{height}")
 
     def test_recorder_drops_repeats_and_reports_the_splash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

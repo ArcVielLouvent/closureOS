@@ -242,21 +242,31 @@ class TestClosureAssetsAndBranding(unittest.TestCase):
         for sz in (48, 128, 256):
             self.assertTrue((idir / f"closure-emblem-{sz}.png").exists())
 
-    def test_plymouth_script_uses_only_existing_sprites_and_has_three_phases(self) -> None:
-        script = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.script").read_text(encoding="utf-8")
+    def test_plymouth_script_plays_the_boot_video_in_three_phases(self) -> None:
         import re
 
+        script = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.script").read_text(encoding="utf-8")
+        frames = ROOT / "assets" / "plymouth"
+        count = int(re.search(r"frame_count = (\d+);", script).group(1))
+        self.assertEqual(count, 240)  # 10 seconds at 24 frames per second
+        for n in range(1, count + 1):
+            self.assertTrue((frames / f"frame-{n}.png").exists(), f"frame-{n}.png is missing")
+            self.assertIn(f"fx[{n}] = ", script)
         for fname in set(re.findall(r'"([\w-]+\.png)"', script)):
-            self.assertTrue((ROOT / "assets" / "plymouth" / fname).exists(), f"Plymouth sprite is missing: {fname}")
-        for kind, count in (("blade-a", 4), ("blade-b", 4), ("tri-a", 4), ("tri-b", 6)):
-            for i in range(count):
-                self.assertTrue((ROOT / "assets" / "plymouth" / f"{kind}-{i}.png").exists())
-            self.assertIn(f"{kind.replace('-', '_')}_n = {count};", script)  # geometry block is generated
-        self.assertNotIn(".Rotate(", script)  # Plymouth clips rotated images
-        for marker in ("01 Init", "02 Loading", "03 Reveal", "closure-reveal", "SetRefreshFunction", "SetBootProgressFunction", "SetQuitFunction"):
+            self.assertTrue((frames / fname).exists(), f"Plymouth image is missing: {fname}")
+        self.assertTrue((ROOT / "assets" / "video" / "boot.mp4").exists())
+        # the initramfs carries every frame: keep the animation light
+        self.assertLess(sum(p.stat().st_size for p in frames.glob("*.png")), 14_000_000)
+        for marker in ("01 Init", "02 Loading", "03 Reveal", "closure-reveal", "SetRefreshFunction",
+                       "SetBootProgressFunction", "SetQuitFunction"):
             self.assertIn(marker, script)
         self.assertEqual(script.count("{"), script.count("}"))
         self.assertEqual(script.count("("), script.count(")"))
+        # plymouth-quit waits long enough for the last part to finish before it closes the splash
+        dropin = (ROOT / "archiso/airootfs/etc/systemd/system/plymouth-quit.service.d/10-closure-reveal.conf").read_text()
+        wait = float(re.search(r"sleep ([\d.]+)", dropin).group(1))
+        load_end = int(re.search(r"LOAD_END = (\d+);", script).group(1))
+        self.assertGreaterEqual(wait, (count - load_end) / 24)
         ply = (ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.plymouth").read_text(encoding="utf-8")
         self.assertIn("ModuleName=script", ply)
         self.assertIn("prts-crimson.script", ply)

@@ -9,7 +9,8 @@ from the sources in ``assets/source`` and ``assets/reference``:
   wallpapers  prts-wireframe-red.png   (GRUB + SDDM + lock screen, 1920x1080 and 1366x768)
               prts-obsidian-emblem.png (default desktop wallpaper on first install)
   icons       Closure's pet logo (emblem + mark) + 6 dock icons (SVG, single source of truth)
-  plymouth    Boot sprites for the Init, Loading and Reveal phases of the boot storyboard
+
+The boot animation comes from a video instead: scripts/make_boot_frames.py.
 
 The output is committed, so ISO builds do not depend on this script.
 Run it again only when the sources change:   python3 scripts/prepare-assets.py --all
@@ -34,7 +35,6 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 SHEET = ASSETS / "source" / "closure-sheet.png"
 REF_WIREFRAME = ASSETS / "reference" / "wireframe-red.jpg"
-PLY_SCRIPT = ROOT / "themes" / "plymouth-prts-crimson" / "prts-crimson.script"
 
 CRIMSON = (230, 0, 38)
 CRIMSON_LIGHT = (255, 26, 60)
@@ -488,138 +488,6 @@ def write_wallpapers(out_dir: Path = ASSETS / "wallpapers") -> List[Path]:
     return written
 
 
-# --------------------------------------------------------------------------- plymouth sprites
-# Boot storyboard (assets/reference/boot-storyboard.jpg). Full-screen geometry is authored in a
-# 1366x768 reference space; prts-crimson.script stretches it to the real screen.
-PLY_W, PLY_H = 1366, 768
-PLY_CRIMSON = (161, 23, 48)  # sampled from the storyboard
-# Reveal polygons, traced from the two "03 Reveal" panels (1528x920 space)
-STAR_W, STAR_H = 1528, 920
-BLADES_B = [  # final star: upper-left, upper-right, lower-left, lower-right
-    [(322, 0), (776, 462), (470, 270)],
-    [(1242, 0), (970, 165), (776, 462)],
-    [(318, 920), (586, 760), (776, 462)],
-    [(1218, 920), (776, 462), (1075, 652)],
-]
-BLADES_A = [  # first burst: wider and flatter
-    [(0, 0), (776, 462), (300, 250)],
-    [(1528, 0), (1120, 140), (776, 462)],
-    [(0, 920), (215, 690), (776, 462)],
-    [(1528, 920), (776, 462), (1315, 690)],
-]
-TRIS_B = [
-    [(780, 8), (848, 62), (780, 142)], [(772, 780), (704, 860), (772, 916)],
-    [(310, 460), (366, 390), (444, 460)], [(4, 466), (122, 466), (4, 586)],
-    [(1105, 466), (1240, 466), (1180, 536)], [(1404, 460), (1524, 340), (1524, 460)],
-]
-TRIS_A = [
-    [(4, 340), (150, 460), (4, 460)], [(942, 190), (1052, 108), (1074, 214)],
-    [(472, 700), (590, 672), (512, 800)], [(1380, 466), (1524, 466), (1524, 590)],
-]
-
-
-def _to_screen(poly: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
-    return [(x * PLY_W / STAR_W, y * PLY_H / STAR_H) for x, y in poly]
-
-
-def _poly_sprite(poly: List[Tuple[float, float]], color: Tuple[int, int, int], ss: int = 4) -> Tuple[Image.Image, int, int]:
-    """Anti-aliased polygon cropped to its bounding box; returns (image, x, y) in reference space."""
-    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
-    x0, y0 = math.floor(min(xs)), math.floor(min(ys))
-    w, h = math.ceil(max(xs)) - x0, math.ceil(max(ys)) - y0
-    big = Image.new("RGBA", (w * ss, h * ss), color + (0,))
-    ImageDraw.Draw(big).polygon([((x - x0) * ss, (y - y0) * ss) for x, y in poly], fill=color + (255,))
-    return big.resize((w, h), Image.LANCZOS), x0, y0
-
-
-def _script_geometry(name: str, items: List[Tuple[int, int, int, int]]) -> str:
-    rows = [f"{name}_n = {len(items)};"]
-    for i, (x, y, w, h) in enumerate(items):
-        rows.append(f"{name}_x[{i}] = {x}; {name}_y[{i}] = {y}; {name}_w[{i}] = {w}; {name}_h[{i}] = {h};")
-    return "\n".join(rows)
-
-
-def write_plymouth(out_dir: Path = ASSETS / "plymouth", script: Path = PLY_SCRIPT) -> List[Path]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("*.png"):
-        old.unlink()
-    written: List[Path] = []
-
-    def save(img: Image.Image, name: str) -> None:
-        p = out_dir / name
-        img.save(p, optimize=True)
-        written.append(p)
-
-    # 01 Init: diagonal slash + compass ticks
-    w, h = 560, 530
-    ss = 4
-    slash = Image.new("RGBA", (w * ss, h * ss), PLY_CRIMSON + (0,))
-    p0, p1 = (4 * ss, (h - 4) * ss), ((w - 4) * ss, 4 * ss)
-    nx, ny = p1[1] - p0[1], -(p1[0] - p0[0])
-    ln = math.hypot(nx, ny)
-    nx, ny = nx / ln * 9 * ss, ny / ln * 9 * ss
-    mx, my = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
-    ImageDraw.Draw(slash).polygon([p0, (mx + nx, my + ny), p1, (mx - nx, my - ny)], fill=PLY_CRIMSON + (255,))
-    save(slash.resize((w, h), Image.LANCZOS), "init-slash.png")
-
-    ticks = Image.new("RGBA", (300 * ss, 300 * ss), (240, 240, 240, 0))
-    d = ImageDraw.Draw(ticks)
-    c = 150 * ss
-    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-        d.line([(c + dx * 104 * ss, c + dy * 104 * ss), (c + dx * 134 * ss, c + dy * 134 * ss)],
-               fill=(240, 240, 240, 255), width=5 * ss)
-    for ang in (45, 135, 225, 315):
-        a = math.radians(ang)
-        d.line([(c + math.cos(a) * 112 * ss, c + math.sin(a) * 112 * ss),
-                (c + math.cos(a) * 130 * ss, c + math.sin(a) * 130 * ss)], fill=(128, 128, 132, 255), width=3 * ss)
-    save(ticks.resize((300, 300), Image.LANCZOS), "init-ticks.png")
-
-    # 01b / 02: the pet (assembles from two halves, then sits above the loading bar)
-    pet = render_mark(360, PLY_CRIMSON)
-    pet = pet.crop(pet.getbbox())
-    save(pet, "emblem.png")
-    half = pet.width // 2
-    left = Image.new("RGBA", pet.size, (0, 0, 0, 0))
-    right = left.copy()
-    left.paste(pet.crop((0, 0, half, pet.height)), (0, 0))
-    right.paste(pet.crop((half, 0, pet.width, pet.height)), (half, 0))
-    save(left, "emblem-left.png")
-    save(right, "emblem-right.png")
-    for i, poly in enumerate(([(0, 0), (30, 22), (0, 44)], [(30, 0), (0, 22), (30, 44)])):
-        save(_poly_sprite(poly, (250, 250, 250))[0], f"init-wing-{i}.png")
-
-    bar_w, bar_h = 400, 6
-    save(Image.new("RGBA", (bar_w, bar_h), (48, 48, 52, 255)), "progress-bg.png")
-    save(Image.new("RGBA", (bar_w, bar_h), (255, 255, 255, 255)), "progress-fill.png")
-    save(Image.new("RGBA", (4, 4), PLY_CRIMSON + (255,)), "px-crimson.png")
-    save(Image.new("RGBA", (10, 10), (255, 255, 255, 255)), "bullet.png")
-
-    # 03 Reveal
-    geometry = []
-    for name, polys, color in (("blade_a", BLADES_A, PLY_CRIMSON), ("tri_a", TRIS_A, (252, 252, 252)),
-                               ("blade_b", BLADES_B, PLY_CRIMSON), ("tri_b", TRIS_B, (252, 252, 252))):
-        boxes = []
-        for i, poly in enumerate(polys):
-            img, x, y = _poly_sprite(_to_screen(poly), color)
-            save(img, f"{name.replace('_', '-')}-{i}.png")
-            boxes.append((x, y, img.width, img.height))
-        geometry.append(_script_geometry(name, boxes))
-
-    # thin diagonal of the first burst
-    img, x, y = _poly_sprite(_to_screen([(1000, 140), (1003, 143), (600, 800), (597, 797)]), PLY_CRIMSON)
-    save(img, "diagonal.png")
-    geometry.append(_script_geometry("diag", [(x, y, img.width, img.height)]))
-
-    if script.exists():
-        text = script.read_text(encoding="utf-8")
-        head, rest = text.split("# >>> geometry (generated by scripts/prepare-assets.py)\n")
-        _, tail = rest.split("# <<< geometry\n")
-        script.write_text(head + "# >>> geometry (generated by scripts/prepare-assets.py)\n" + "\n".join(geometry)
-                          + "\n# <<< geometry\n" + tail, encoding="utf-8")
-    print(f"[plymouth] {len(written)} sprites written to {out_dir.relative_to(ROOT)}")
-    return written
-
-
 # --------------------------------------------------------------------------- entry
 def main() -> int:
     ap = argparse.ArgumentParser(description="Closure OS asset pipeline")
@@ -627,11 +495,10 @@ def main() -> int:
     ap.add_argument("--sprites", action="store_true")
     ap.add_argument("--wallpapers", action="store_true")
     ap.add_argument("--icons", action="store_true")
-    ap.add_argument("--plymouth", action="store_true")
     ap.add_argument("--sheet", type=Path, default=SHEET)
     ap.add_argument("--height", type=int, default=SPRITE_HEIGHT)
     args = ap.parse_args()
-    run_all = args.all or not (args.sprites or args.wallpapers or args.icons or args.plymouth)
+    run_all = args.all or not (args.sprites or args.wallpapers or args.icons)
     if run_all or args.sprites:
         slice_sprites(args.sheet, height=args.height)
         split_companion()
@@ -639,8 +506,6 @@ def main() -> int:
         write_icons()
     if run_all or args.wallpapers:
         write_wallpapers()
-    if run_all or args.plymouth:
-        write_plymouth()
     return 0
 
 
