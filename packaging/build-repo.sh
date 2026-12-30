@@ -29,10 +29,10 @@ fi
 
 rm -f "${REPO_OUT}"/*.pkg.tar.zst "${REPO_OUT}"/closure-os.db* "${REPO_OUT}"/closure-os.files*
 cp "${work}"/out/*.pkg.tar.zst "${REPO_OUT}/"
-# makepkg puts the epoch in the file name ("1:..."); GitHub would rename such a release asset and break the
-# database, so the files get a dot there. pacman reads the version from inside the package.
+# makepkg puts the epoch in the file name ("-1:1.1.0-"); GitHub would rename such a release asset and break
+# the database, so it is taken out of the name. pacman reads the version from inside the package.
 for pkg in "${REPO_OUT}"/*:*.pkg.tar.zst; do
-    [[ -e "${pkg}" ]] && mv "${pkg}" "${pkg//:/.}"
+    [[ -e "${pkg}" ]] && mv "${pkg}" "${pkg/-[0-9]:/-}"
 done
 # files owned by the build user instead of root would break sudo and the installed system
 for pkg in "${REPO_OUT}"/*.pkg.tar.zst; do

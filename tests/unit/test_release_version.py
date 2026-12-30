@@ -1,5 +1,4 @@
 """Releases are numbered MAJOR.MINOR.PATCH, never twice, and pacman sees each one as newer."""
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -35,7 +34,7 @@ class ReleaseVersionTest(unittest.TestCase):
         self.assertRegex(pkgbuild, r"(?m)^epoch=1$")
         repo = (ROOT / "packaging" / "build-repo.sh").read_text()
         # GitHub renames release files that contain ':', so the epoch must not stay in the file name
-        self.assertTrue(re.search(r"\$\{pkg//:/\.\}|\$\{file//:/\.\}", repo))
+        self.assertIn("${pkg/-[0-9]:/-}", repo)
 
 
 if __name__ == "__main__":

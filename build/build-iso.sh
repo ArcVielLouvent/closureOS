@@ -307,7 +307,7 @@ mkdir -p "${AIROOTFS}/usr/libexec/closure-os" \
          "${AIROOTFS}/var/lib/closure-os/proton/runtimes" \
          "${AIROOTFS}/etc/binfmt.d" \
          "${AIROOTFS}/usr/share/polkit-1/actions" \
-         "${AIROOTFS}/etc/polkit-1/rules.d" \
+         "${AIROOTFS}/usr/share/polkit-1/rules.d" \
          "${AIROOTFS}/usr/share/applications"
 
 cp "${REPO_ROOT}/src/system/firstboot_init.sh" "${AIROOTFS}/usr/libexec/closure-os/firstboot-init.sh"
@@ -332,8 +332,9 @@ mkdir -p "${AIROOTFS}/etc/xdg" "${AIROOTFS}/usr/share/mime/packages"
 cp "${REPO_ROOT}/config/system/mimeapps.list" "${AIROOTFS}/etc/xdg/mimeapps.list"
 cp "${REPO_ROOT}/config/system/closure-mime.xml" "${AIROOTFS}/usr/share/mime/packages/closure-os.xml"
 
-# Ensure Arch wheel group is recognized as Polkit admin
-cat > "${AIROOTFS}/etc/polkit-1/rules.d/49-closure-wheel-admin.rules" <<'EOF'
+# Ensure Arch wheel group is recognized as Polkit admin. Vendor rules belong in /usr/share: the polkit
+# package owns /etc/polkit-1/rules.d with its own mode and pacman warned about it on every update.
+cat > "${AIROOTFS}/usr/share/polkit-1/rules.d/49-closure-wheel-admin.rules" <<'EOF'
 polkit.addAdminRule(function(action, subject) {
     return ["unix-group:wheel"];
 });
