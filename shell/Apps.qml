@@ -14,6 +14,20 @@ Singleton {
 
     readonly property var windows: ToplevelManager.toplevels.values
 
+    // Is the focused window maximized (or fullscreen) on this screen? Then the desktop chrome makes room.
+    function fills(screen) {
+        var t = ToplevelManager.activeToplevel;
+        if (!t || t.minimized || !(t.maximized || t.fullscreen))
+            return false;
+        var on = t.screens;
+        if (!on || on.length === 0)
+            return true;
+        for (var i = 0; i < on.length; i++)
+            if (on[i].name === screen.name)
+                return true;
+        return false;
+    }
+
     function find(pattern) {
         if (!pattern)
             return null;

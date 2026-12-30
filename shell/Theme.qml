@@ -28,16 +28,18 @@ Singleton {
     readonly property int fontSmall: 11
     readonly property int fontBody: 12
     readonly property int fontLarge: 15
-    readonly property int fontClock: 26
+    readonly property int fontClock: 16
 
     // Geometry
     readonly property int chamfer: 14
     readonly property int border: 2
     readonly property int gap: 10
-    readonly property int dockWidth: 64
-    readonly property int dockIcon: 26
-    readonly property int barHeight: 68
-    readonly property int hudHeight: 58
+    // the bar and dock stay slim: the laptop screen is 1366x768 and windows need the room
+    readonly property int dockWidth: 46
+    readonly property int dockCell: 38
+    readonly property int dockIcon: 20
+    readonly property int barHeight: 36
+    readonly property int hudHeight: 30
 
     // Motion. CLOSURE_REDUCED_MOTION=1 turns every transition off.
     readonly property bool reducedMotion: Quickshell.env("CLOSURE_REDUCED_MOTION") === "1"

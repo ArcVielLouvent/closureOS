@@ -48,24 +48,55 @@ Scope {
             screen: modelData
 
             property int hoveredIndex: -1
+            // a maximized window gets the whole width: the dock slides away and returns at the screen edge
+            readonly property bool filled: Apps.fills(win.modelData)
+            property bool peek: false
+            readonly property bool tucked: filled && !peek
+            readonly property bool pointerHere: edgeHover.hovered || bodyHover.hovered
+            onPointerHereChanged: {
+                if (pointerHere) {
+                    leave.stop();
+                    peek = true;
+                } else {
+                    leave.restart();
+                }
+            }
+            onTuckedChanged: if (tucked) hoveredIndex = -1
 
             anchors.left: true
             implicitWidth: 280
-            implicitHeight: column.implicitHeight + 36
-            exclusiveZone: Theme.dockWidth + Theme.gap
+            implicitHeight: column.implicitHeight + 24
+            exclusiveZone: filled ? 0 : Theme.dockWidth + Theme.gap
             color: "transparent"
             WlrLayershell.namespace: "closure-dock"
-            mask: Region { item: body }
+            mask: Region {
+                item: body
+                Region { item: edge }
+            }
+
+            Timer {
+                id: leave
+                interval: 450
+                onTriggered: win.peek = false
+            }
+
+            Item {
+                id: edge
+                width: 2
+                height: parent.height
+                HoverHandler { id: edgeHover }
+            }
 
             Frame {
                 id: body
                 width: Theme.dockWidth
                 height: parent.height
-                x: UiState.revealed ? 0 : -width - 4
+                x: UiState.revealed && !win.tucked ? 0 : -width - 4
                 cutTopRight: Theme.chamfer
                 cutBottomRight: Theme.chamfer
                 cutBottomLeft: 0
-                Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+                Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+                HoverHandler { id: bodyHover }
 
                 Column {
                     id: column
@@ -74,23 +105,23 @@ Scope {
 
                     // Closure's pet: opens the applications palette
                     Press {
-                        width: 50
-                        height: 52
+                        width: Theme.dockCell
+                        height: 40
                         onClicked: UiState.toggle("launcherOpen")
                         Image {
                             id: emblem
                             anchors.centerIn: parent
                             source: Theme.iconDir + "closure-emblem.svg"
-                            sourceSize.height: 72
-                            height: 36
-                            width: 36
+                            sourceSize.height: 56
+                            height: 28
+                            width: 28
                             mipmap: true
                             rotation: parent.parent.hovered ? -8 : 0
                             Behavior on rotation { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack; easing.overshoot: 3 } }
                         }
                     }
 
-                    Rectangle { width: 40; height: 1; color: Theme.line; anchors.horizontalCenter: parent.horizontalCenter }
+                    Rectangle { width: 28; height: 1; color: Theme.line; anchors.horizontalCenter: parent.horizontalCenter }
 
                     Repeater {
                         model: root.items
@@ -105,8 +136,8 @@ Scope {
                                 var t = ToplevelManager.activeToplevel;
                                 return !!(t && modelData.match && new RegExp(modelData.match, "i").test(t.appId));
                             }
-                            width: 50
-                            height: 46
+                            width: Theme.dockCell
+                            height: Theme.dockCell
 
                             Press {
                                 anchors.fill: parent
@@ -141,10 +172,10 @@ Scope {
 
                             // running / focused marker
                             Rectangle {
-                                x: -6
+                                x: -4
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 3
-                                height: cell.focused ? 26 : (cell.running ? 10 : (win.hoveredIndex === cell.index ? 18 : 0))
+                                height: cell.focused ? 22 : (cell.running ? 8 : (win.hoveredIndex === cell.index ? 14 : 0))
                                 color: cell.focused || win.hoveredIndex === cell.index ? Theme.crimsonBright : Theme.textSecondary
                                 Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
                                 Behavior on color { ColorAnimation { duration: Theme.normal } }
@@ -161,8 +192,8 @@ Scope {
                 property var shown: null
                 onItemChanged: if (item) shown = item
                 x: Theme.dockWidth + (item ? 12 : 2)
-                // apps start below the emblem (52) and the divider (1), each 46 high with 4 spacing
-                y: column.y + 65 + Math.max(0, win.hoveredIndex) * 50
+                // apps start below the emblem (40) and the divider (1); cells and the label are both 38 high
+                y: column.y + 49 + Math.max(0, win.hoveredIndex) * (Theme.dockCell + 4)
                 width: Math.max(tipTitle.implicitWidth, tipSub.implicitWidth) + 30
                 height: 38
                 opacity: item ? 1 : 0
