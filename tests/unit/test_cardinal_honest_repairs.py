@@ -120,6 +120,28 @@ class UnitProbe(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual([(e.classification, e.target) for e in found], [("CORE_OS", "tlp.service")])
 
+    def _boot_probe(self, job: str, system: str) -> list:
+        """Core units not started yet; `system` is what `systemctl is-system-running` answers."""
+        def fake_run(argv, **_kw):
+            if "is-system-running" in argv:
+                return subprocess.CompletedProcess(argv, 1, system + "\n", "")
+            blocks = [f"Id={u}\nLoadState=loaded\nActiveState={'inactive' if u == 'tlp.service' else 'active'}\n"
+                      f"Job={job if u == 'tlp.service' else ''}" for u in argv if u.endswith(".service")]
+            return subprocess.CompletedProcess(argv, 0, "\n\n".join(blocks) + "\n", "")
+
+        obs = StateObserver(CardinalConfig())
+        obs.run = fake_run
+        return [e.target for e in obs.check_monitored_units()]
+
+    def test_a_unit_that_has_not_started_yet_is_not_a_fault(self) -> None:
+        # seen on the installed system: tlp starts 17 s after Cardinal and was "repaired" on every boot
+        self.assertEqual(self._boot_probe("", "starting"), [])
+        self.assertEqual(self._boot_probe("123", "running"), [])
+
+    def test_a_unit_still_down_after_boot_is_a_fault(self) -> None:
+        self.assertEqual(self._boot_probe("", "running"), ["tlp.service"])
+        self.assertEqual(self._boot_probe("", "degraded"), ["tlp.service"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -108,13 +108,19 @@ class StateObserver:
         watched += [(u, "SERVER_SERVICE", True) for u in self.cfg.server_units]
         states = self._unit_states([u for u, _, _ in watched])
         anomalies: List[AnomalyEvent] = []
+        booting: Optional[bool] = None
         for unit, classification, only_if_enabled in watched:
-            load, active = states.get(unit, ("not-found", "unknown"))
+            load, active, job = states.get(unit, ("not-found", "unknown", ""))
             if load == "not-found":
                 continue
             if active == "failed":
                 detail = f"Unit {unit} entered failed state"
             elif active == "inactive" and not only_if_enabled:
+                # not down, only not up yet: queued to start, or the machine is still booting
+                if booting is None:
+                    booting = self._still_booting()
+                if job or booting:
+                    continue
                 detail = f"Core unit {unit} reported state={active}"
             else:
                 continue
@@ -122,18 +128,25 @@ class StateObserver:
                                           target=unit, detail=detail))
         return anomalies
 
-    def _unit_states(self, units: List[str]) -> Dict[str, Tuple[str, str]]:
-        """{unit: (LoadState, ActiveState)}"""
+    def _still_booting(self) -> bool:
         try:
-            res = self.run(["systemctl", "show", "--property=Id,LoadState,ActiveState", *units],
+            res = self.run(["systemctl", "is-system-running"], capture_output=True, text=True, timeout=5)
+        except Exception:
+            return False
+        return res.stdout.strip() in ("initializing", "starting")
+
+    def _unit_states(self, units: List[str]) -> Dict[str, Tuple[str, str, str]]:
+        """{unit: (LoadState, ActiveState, queued job)}"""
+        try:
+            res = self.run(["systemctl", "show", "--property=Id,LoadState,ActiveState,Job", *units],
                            capture_output=True, text=True, timeout=5)
         except Exception:
             return {}
-        states: Dict[str, Tuple[str, str]] = {}
+        states: Dict[str, Tuple[str, str, str]] = {}
         # one block per unit, in the order asked
         for unit, block in zip(units, res.stdout.strip().split("\n\n")):
             fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
-            states[unit] = (fields.get("LoadState", "not-found"), fields.get("ActiveState", "unknown"))
+            states[unit] = (fields.get("LoadState", "not-found"), fields.get("ActiveState", "unknown"), fields.get("Job", ""))
         return states
 
     def classify_log_line(self, unit_or_comm: str, message: str) -> Optional[AnomalyEvent]:
