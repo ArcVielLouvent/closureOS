@@ -99,6 +99,10 @@ for required in \
     assets/sprites/act1_launch.png \
     assets/sprites/act2_victoria.png \
     assets/sprites/act3_prts.png \
+    assets/companion/companion.json \
+    assets/companion/act1_launch_body.png \
+    assets/companion/act2_victoria_body.png \
+    assets/companion/act3_prts_body.png \
     assets/icons/closure-emblem.svg \
     assets/plymouth/frame-1.png \
     assets/plymouth/frame-240.png \
@@ -213,10 +217,12 @@ EOF
 
 # 3. PRTS-Crimson assets and themes (wallpapers, Closure sprites, icons, Plymouth, SDDM, labwc, Quickshell)
 SHARE="${AIROOTFS}/usr/share/closure-os"
-mkdir -p "${SHARE}"/{wallpapers,sprites,icons}
+mkdir -p "${SHARE}"/{wallpapers,sprites,icons,companion}
 cp -a "${REPO_ROOT}/assets/wallpapers/"*.png "${SHARE}/wallpapers/"
 cp -a "${REPO_ROOT}/assets/sprites/"*.png "${SHARE}/sprites/"
 cp -a "${REPO_ROOT}/assets/icons/"* "${SHARE}/icons/"
+# Closure herself: body and drone layers plus their positions (without these only her pet appears)
+cp -a "${REPO_ROOT}/assets/companion/"*.png "${REPO_ROOT}/assets/companion/companion.json" "${SHARE}/companion/"
 for sz in 48 128 256; do
     mkdir -p "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps"
     cp "${REPO_ROOT}/assets/icons/closure-emblem-${sz}.png" "${AIROOTFS}/usr/share/icons/hicolor/${sz}x${sz}/apps/closure-os.png"

@@ -18,6 +18,7 @@ RULES = [
                "etc/closure-os/alacritty/*", "usr/local/bin/closure-ws", "usr/local/bin/closure-shell-guard",
                "usr/local/bin/closure-media"]),
     ("themes", ["usr/share/closure-os/wallpapers/*", "usr/share/closure-os/sprites/*", "usr/share/closure-os/icons/*",
+                "usr/share/closure-os/companion/*",
                 "usr/share/themes/*", "usr/share/sddm/*", "usr/share/plymouth/*", "usr/share/grub/*",
                 "usr/share/icons/*"]),
     (None, ["etc/closure-os/active-mode.json"]),  # state
