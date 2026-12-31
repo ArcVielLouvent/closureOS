@@ -1,0 +1,15 @@
+#!/bin/bash
+# mkinitcpio install hook for the "USB enclosure fix" boot entry
+
+build() {
+    add_module usb_storage
+    add_module uas
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+With closure.usbcompat on the kernel command line, USB disks are driven by usb-storage
+instead of UAS, which some enclosures implement badly. Without it the hook does nothing.
+HELPEOF
+}

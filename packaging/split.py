@@ -22,7 +22,8 @@ RULES = [
                 "usr/share/themes/*", "usr/share/sddm/*", "usr/share/plymouth/*", "usr/share/grub/*",
                 "usr/share/icons/*"]),
     (None, ["etc/closure-os/active-mode.json"]),  # state
-    ("core", ["usr/lib/closure-os/*", "usr/libexec/closure-os/*", "usr/local/bin/*", "usr/share/closure-os/*",
+    ("core", ["usr/lib/closure-os/*", "usr/libexec/closure-os/*",
+              "usr/lib/initcpio/*/closure-*", "usr/local/bin/*", "usr/share/closure-os/*",
               "etc/closure-os/*", "etc/systemd/system/closure-*", "etc/systemd/system/cardinal-*",
               "etc/systemd/system.conf.d/*closure*", "etc/binfmt.d/closure-*", "etc/pacman.d/hooks/*",
               "etc/grub.d/*closure*", "usr/share/libalpm/hooks/*closure*",

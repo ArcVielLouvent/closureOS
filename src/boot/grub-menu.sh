@@ -130,7 +130,7 @@ closure() {
     entry closure-safe "Safe graphics" recovery vmlinuz-linux-zen \
         "$(fallback zen)" "nomodeset ${verbose}" 1024x768x32,1024x768,auto
     entry closure-usb "USB enclosure fix" recovery vmlinuz-linux-zen \
-        "$(fallback zen)" "module_blacklist=uas ${verbose}"
+        "$(fallback zen)" "closure.usbcompat ${verbose}"
     if [[ -f "${BOOTFS}/vmlinuz-linux-lts" ]]; then
         entry closure-lts "LTS kernel" recovery vmlinuz-linux-lts initramfs-linux-lts.img "${QUIET}"
         entry closure-radeon "Old Radeon GPU" recovery vmlinuz-linux-lts \

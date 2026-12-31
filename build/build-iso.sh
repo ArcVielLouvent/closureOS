@@ -77,6 +77,8 @@ bash -n \
     "${REPO_ROOT}/installer/install-closure-os.sh" \
     "${REPO_ROOT}/src/boot/closure-boot-apply" \
     "${REPO_ROOT}/src/boot/grub-menu.sh" \
+    "${REPO_ROOT}/src/boot/initcpio/hooks/closure-usbcompat" \
+    "${REPO_ROOT}/src/boot/initcpio/install/closure-usbcompat" \
     "${REPO_ROOT}/src/system/closure_boot_load.sh" \
     "${REPO_ROOT}/scripts/test-vm.sh" \
     "${REPO_ROOT}/shell/scripts/sysinfo.sh" \
@@ -243,6 +245,10 @@ cp -a "${REPO_ROOT}/themes/grub-closure/." "${AIROOTFS}/usr/share/grub/themes/cl
 install -m755 "${REPO_ROOT}/src/boot/closure-boot-apply" "${REPO_ROOT}/src/boot/grub-menu.sh" \
     "${AIROOTFS}/usr/lib/closure-os/boot/"
 install -m755 "${REPO_ROOT}/config/grub.d/"* "${AIROOTFS}/etc/grub.d/"
+mkdir -p "${AIROOTFS}/usr/lib/initcpio/hooks" "${AIROOTFS}/usr/lib/initcpio/install"
+for part in hooks install; do
+    cp "${REPO_ROOT}/src/boot/initcpio/${part}/closure-usbcompat" "${AIROOTFS}/usr/lib/initcpio/${part}/"
+done
 cp "${REPO_ROOT}/config/pacman-hooks/95-closure-boot.hook" "${AIROOTFS}/usr/share/libalpm/hooks/"
 
 # SDDM PRTS-Crimson (phase 4, authentication)

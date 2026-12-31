@@ -21,6 +21,11 @@ class BootMenuTest(unittest.TestCase):
             self.assertIn(f"--id {entry}", self.parts["closure"])
         self.assertIn("rootflags=subvol=@", self.parts["closure"])
 
+    def test_the_usb_fix_entry_never_leaves_a_disk_without_a_driver(self):
+        # usb-storage refuses disks that can speak UAS, so removing uas removes their only driver
+        self.assertNotIn("blacklist=uas", self.menu)
+        self.assertIn("closure.usbcompat", self.parts["closure"])
+
     def test_finds_windows_and_other_linux(self):
         for token in ("bootmgfw.efi", "Windows Boot Manager", "/@/boot/grub/grub.cfg", "connectefi"):
             self.assertIn(token, self.parts["systems"])

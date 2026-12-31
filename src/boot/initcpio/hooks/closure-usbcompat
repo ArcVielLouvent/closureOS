@@ -1,0 +1,41 @@
+#!/usr/bin/ash
+# "USB enclosure fix": hand every USB disk to usb-storage instead of UAS.
+#
+# Blacklisting the uas module does not do this: the kernel's usb-storage refuses any disk that can speak
+# UAS, so the disk ends up with no driver at all. The per-device "ignore UAS" quirk is what switches it.
+
+run_hook() {
+    closure_sys="${CLOSURE_SYS:-/sys}"
+    case " $(cat "${CLOSURE_CMDLINE:-/proc/cmdline}") " in
+    *" closure.usbcompat "*) ;;
+    *) return 0 ;;
+    esac
+    modprobe -q -a usb_storage uas
+    udevadm settle --timeout=10
+
+    closure_tries=0
+    closure_quirks=
+    while :; do
+        for closure_if in "$closure_sys"/bus/usb/devices/*:*; do
+            [ "$(cat "$closure_if/bInterfaceClass" 2>/dev/null)" = 08 ] || continue
+            closure_dev="${closure_if%:*}"
+            closure_id="$(cat "$closure_dev/idVendor"):$(cat "$closure_dev/idProduct"):u"
+            closure_quirks="${closure_quirks}${closure_quirks:+,}${closure_id}"
+        done
+        [ -n "$closure_quirks" ] && break
+        # a slow enclosure may not have been announced yet
+        closure_tries=$((closure_tries + 1))
+        [ "$closure_tries" -lt 15 ] || return 0
+        sleep 1
+    done
+    echo "$closure_quirks" >"$closure_sys/module/usb_storage/parameters/quirks"
+    echo "closure-usbcompat: using usb-storage for $closure_quirks"
+
+    for closure_if in "$closure_sys"/bus/usb/drivers/uas/*:*; do
+        [ -e "$closure_if" ] || continue
+        closure_name="${closure_if##*/}"
+        echo "$closure_name" >"$closure_sys/bus/usb/drivers/uas/unbind"
+        echo "$closure_name" >"$closure_sys/bus/usb/drivers/usb-storage/bind"
+    done
+    udevadm settle --timeout=10
+}

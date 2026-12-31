@@ -5,6 +5,7 @@ Operation = Upgrade
 Type = Path
 Target = usr/lib/closure-os/boot/*
 Target = usr/lib/closure-os/VERSION
+Target = usr/lib/initcpio/hooks/closure-usbcompat
 Target = usr/share/grub/themes/closure/*
 Target = usr/share/plymouth/themes/prts-crimson/*
 Target = etc/grub.d/*
