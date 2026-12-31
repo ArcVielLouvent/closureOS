@@ -17,6 +17,8 @@ _copy() { cp -a --no-preserve=ownership "${CLOSURE_SPLIT:?set by build-repo.sh}/
 
 package_closure-os-core() {
     pkgdesc="Closure OS core: Cardinal SAO, Proton integration, control tools"
+    # an update brings what the app store and new Windows prefixes need
+    depends=(wine winetricks cabextract unzip flatpak)
     _copy core
 }
 

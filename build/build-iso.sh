@@ -292,7 +292,7 @@ cp -a "${REPO_ROOT}/src/automation/"*.py "${AIROOTFS}/usr/lib/closure-os/automat
 cp -a "${REPO_ROOT}/src/server/"*.py "${AIROOTFS}/usr/lib/closure-os/server/"
 cp -a "${REPO_ROOT}/src/auth/"*.py "${AIROOTFS}/usr/lib/closure-os/auth/"
 cp -a "${REPO_ROOT}/src/ui/"*.py "${AIROOTFS}/usr/lib/closure-os/ui/"
-cp -a "${REPO_ROOT}/src/compat/"*.py "${AIROOTFS}/usr/lib/closure-os/compat/"
+cp -a "${REPO_ROOT}/src/compat/"*.py "${REPO_ROOT}/src/compat/windows_recipes.json" "${AIROOTFS}/usr/lib/closure-os/compat/"
 mkdir -p "${AIROOTFS}/usr/lib/closure-os/system" "${AIROOTFS}/usr/local/bin"
 cp -a "${REPO_ROOT}/src/system/closure_rollback.py" "${REPO_ROOT}/src/system/closure_update.py" "${REPO_ROOT}/src/system/closure_boot_load.sh" "${AIROOTFS}/usr/lib/closure-os/system/"
 cat > "${AIROOTFS}/usr/local/bin/closure-update" <<'EOF'

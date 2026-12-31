@@ -18,6 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from closure_proton_runner import prefix_for  # noqa: E402  (same folder: one naming rule for prefixes)
+
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 # Windows installers of programs that exist as real Linux packages. The native one is faster and sees the
@@ -117,7 +120,7 @@ def detect_kind(path: Path) -> str:
 def plan(path: Path) -> Plan:
     kind = detect_kind(path)
     if kind.startswith("windows-"):
-        prefix = slugify(path.stem)
+        prefix = prefix_for(str(path))
         summary = f"Runs inside its own Proton prefix '{prefix}', isolated from other apps."
         native = native_package(path.name)
         if native:
@@ -178,7 +181,7 @@ def install_appimage(path: Path, home: Optional[Path] = None) -> Path:
 
 def add_windows_shortcut(path: Path, home: Optional[Path] = None) -> Path:
     home = home or Path.home()
-    line = f"closure-proton --prefix {slugify(path.stem)} {_quote_exec(str(path))}"
+    line = f"closure-proton --prefix {prefix_for(str(path))} {_quote_exec(str(path))}"
     return write_desktop_entry(path.stem, line, home, "Windows application (Proton)")
 
 

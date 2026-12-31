@@ -7,7 +7,7 @@ the unrestricted supreme admin console:
   2. Wi-Fi, BT & Audio    : Scan & connect Wi-Fi (nmcli), Bluetooth (BlueZ/Blueman), PipeWire Speaker & Mic sliders, ARandR/Pavucontrol
   3. Task & Service Mgr   : Interactive process Terminate/Kill (unsaved-data guard) + cgroup freeze + systemd Start/Stop/Restart
   4. Proton Terintegrasi  : Active OS-level Proton status, independent Check/Update/Rollback, Prefix Manager & .exe runner
-  5. Applications & Pkgs  : Curated Arch app catalog, `pacman -Ss`, Install (`pacman -Syu --needed`)/Remove/OS Upgrade with live log
+  5. Applications & Pkgs  : App store over Arch (`pacman -Ss`), Flathub and curated Windows programs, with live log
   6. Storage & Server     : USB/Disk auto-mount/eject (udisksctl), GUI OS Installer, SSH key adder, nftables port toggle, MCP audit
   7. Cardinal SAO         : Live full-spectrum health, counters, readable event stream, and One-Click Recovery (`pacman -Qkk`)
 """
@@ -26,7 +26,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
@@ -992,84 +991,207 @@ def launch_gui(initial_tab: str = "monitor", initial_search: str = "") -> int:
     # =========================================================================
     p5 = page()
     pkg_buf, pkg_log = console(130)
-    search_entry = Gtk.SearchEntry(placeholder_text="Search Arch packages, e.g. vlc, obs, discord")
+    search_entry = Gtk.SearchEntry(placeholder_text="Search all sources, e.g. vlc, gimp, epic, obs")
     results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    results.get_style_context().add_class("cl-store")
     results_scroll = Gtk.ScrolledWindow()
     results_scroll.set_min_content_height(300)
     results_scroll.add(results)
+    store_note = label("", "cl-sub", wrap=True)
+
+    for p in (str(Path(__file__).resolve().parent),):
+        if p not in sys.path:
+            sys.path.append(p)
+    import closure_store  # type: ignore
+
+    catalogue: Dict[str, List[Any]] = {"windows": [], "arch": [], "flathub": []}
+    state = {"filter": "all", "run": 0, "filling": False}
 
     def pacman(args: List[str], title: str) -> None:
         run_logged(["pkexec", "/usr/bin/pacman", *args], pkg_buf, title, done=lambda: search())
 
-    def install(pkg: str) -> None:
-        if validate_package_name(pkg):
+    def flatpak(action: str, app: Any) -> None:
+        commands = closure_store.flatpak_commands(action, app.id)
+        verb = "Remove" if action == "remove" else "Install"
+
+        def _next(index: int) -> None:
+            after = (lambda: _next(index + 1)) if index + 1 < len(commands) else (lambda: search())
+            run_logged(commands[index], pkg_buf, f"{verb} {app.name}", done=after)
+
+        _next(0)
+
+    def windows(action: str, app: Any) -> None:
+        run_logged([sys.executable, "-u", str(Path(closure_store.__file__)), action, app.id], pkg_buf,
+                   f"{action.title()} {app.name}", done=lambda: search())
+
+    def confirm(question: str, detail: str) -> bool:
+        md = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                               buttons=Gtk.ButtonsType.OK_CANCEL, text=question)
+        md.format_secondary_text(detail)
+        answer = md.run()
+        md.destroy()
+        return answer == Gtk.ResponseType.OK
+
+    def install(app: Any) -> None:
+        if app.source == "arch" and validate_package_name(app.id):
             # full sync + upgrade: a partial upgrade is what breaks Arch
-            pacman(["-Syu", "--noconfirm", "--needed", pkg], f"Install {pkg}")
+            pacman(["-Syu", "--noconfirm", "--needed", app.id], f"Install {app.name}")
+        elif app.source == "flathub":
+            flatpak("install", app)
+        elif app.source == "windows":
+            windows("install", app)
 
-    def remove(pkg: str) -> None:
-        if validate_package_name(pkg):
-            pacman(["-Rns", "--noconfirm", pkg], f"Remove {pkg}")
+    def remove(app: Any) -> None:
+        if app.source == "arch" and validate_package_name(app.id):
+            pacman(["-Rns", "--noconfirm", app.id], f"Remove {app.name}")
+        elif app.source == "flathub":
+            flatpak("remove", app)
+        elif app.source == "windows" and confirm(
+                f"Remove {app.name}?", "Its Windows prefix is deleted too, with the settings and saved games inside."):
+            windows("remove", app)
 
-    def result_row(name: str, desc: str, installed: bool, meta: str) -> Gtk.ListBoxRow:
+    def open_app(app: Any) -> None:
+        if app.source == "flathub":
+            spawn(["flatpak", "run", app.id])
+        elif app.source == "windows":
+            recipe = closure_store.recipe_by_id(app.id)
+            target = closure_store.launch_path(recipe)
+            if target:
+                spawn(["closure-proton", "--prefix", closure_store.recipe_prefix(recipe), str(target)])
+
+    def result_row(app: Any) -> Gtk.ListBoxRow:
         box = Gtk.Box(spacing=10, margin=6)
+        badge = label(app.platform, "cl-badge")
+        badge.get_style_context().add_class(app.platform.lower())
+        badge.set_xalign(0.5)
+        badge.set_width_chars(8)
+        badge.set_valign(Gtk.Align.CENTER)
+        box.pack_start(badge, False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        title = label(name)
-        sub = label(f"{desc}   {meta}", "cl-sub")
+        title = label(app.name)
+        title.set_ellipsize(3)
+        sub = label(app.summary, "cl-sub")
         sub.set_ellipsize(3)
         text.pack_start(title, False, False, 0)
         text.pack_start(sub, False, False, 0)
         box.pack_start(text, True, True, 0)
-        if installed:
-            box.pack_end(button("Remove", lambda: remove(name), "destructive-action"), False, False, 0)
+        origin = label(app.meta, "cl-sub")
+        origin.set_valign(Gtk.Align.CENTER)
+        box.pack_start(origin, False, False, 0)
+        buttons = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+        # packed from the right edge, so single buttons line up with each other down the list
+        if app.installed:
+            buttons.pack_end(button("Remove", lambda: remove(app), "destructive-action"), False, False, 0)
+            if app.source != "arch":
+                buttons.pack_end(button("Open", lambda: open_app(app), "suggested-action"), False, False, 0)
         else:
-            box.pack_end(button("Install", lambda: install(name), "suggested-action"), False, False, 0)
+            buttons.pack_end(button("Install", lambda: install(app), "suggested-action"), False, False, 0)
+        buttons.set_size_request(150, -1)
+        box.pack_end(buttons, False, False, 0)
         row = Gtk.ListBoxRow(activatable=False)
         row.add(box)
         return row
 
-    def show_rows(rows: List[Gtk.ListBoxRow]) -> None:
+    def render() -> None:
         for child in results.get_children():
             results.remove(child)
-        for row in rows:
-            results.add(row)
+        query = search_entry.get_text().strip()
+        wanted = ("arch", "windows", "flathub") if state["filter"] == "all" else (state["filter"],)
+        apps = [app for source in wanted for app in catalogue[source]]
+        for app in closure_store.rank(apps, query)[:90]:
+            results.add(result_row(app))
+        if not apps:
+            results.add(Gtk.ListBoxRow(activatable=False))
+            results.get_children()[0].add(label("Nothing to show here yet.", "cl-sub"))
         results.show_all()
 
     def search(*_a) -> None:
         query = search_entry.get_text().strip()
+        state["run"] += 1
+        run = state["run"]
+        store_note.set_text("Searching..." if query else "")
 
-        def _work() -> Any:
+        def _local() -> Any:
             if not shutil.which("pacman"):
                 raise RuntimeError("The package manager is not available on this system.")
-            if not query:
-                installed = subprocess.run(["pacman", "-Qq"], capture_output=True, text=True, timeout=10,
-                                           check=False).stdout.split()
-                return [PackageHit("", pkg, "", desc, pkg in installed) for _t, pkg, desc in CURATED_APP_CATALOG]
-            res = subprocess.run(["pacman", "-Ss", "--", query], capture_output=True, text=True, timeout=30,
-                                 check=False)
-            return parse_pacman_search(res.stdout)[:60]
-
-        def _apply(hits: List[PackageHit]) -> None:
-            show_rows([result_row(h.name, h.description, h.installed, f"{h.repo} {h.version}".strip()) for h in hits])
+            recipes = closure_store.windows_apps()
             if query:
-                set_status(f"{len(hits)} packages match '{query}'." if hits else
-                           f"No package matches '{query}'. Try Flathub below.")
+                out = subprocess.run(["pacman", "-Ss", "--", query], capture_output=True, text=True, timeout=30,
+                                     check=False).stdout
+                hits = parse_pacman_search(out)[:60]
+                recipes = [app for app in recipes if closure_store.matches(app, query)]
+            else:
+                have = set(subprocess.run(["pacman", "-Qq"], capture_output=True, text=True, timeout=10,
+                                          check=False).stdout.split())
+                hits = [PackageHit("", pkg, "", desc, pkg in have) for _t, pkg, desc in CURATED_APP_CATALOG]
+            titles = {pkg: title for title, pkg, _d in CURATED_APP_CATALOG}
+            arch = [closure_store.StoreApp("arch", h.name, titles.get(h.name, h.name), h.description, h.installed,
+                                           f"Arch {h.repo}".strip()) for h in hits]
+            return recipes, arch
 
-        in_thread(_work, _apply)
+        def _apply_local(found: Any) -> None:
+            if run != state["run"]:
+                return
+            catalogue["windows"], catalogue["arch"] = found
+            render()
 
-    def search_flathub() -> None:
-        query = search_entry.get_text().strip()
-        url = "https://flathub.org/apps/search?q=" + urllib.parse.quote(query)
-        spawn(["xdg-open", url])
+        def _flathub() -> Any:
+            have = closure_store.flatpak_installed()
+            try:
+                if query:
+                    return closure_store.flathub_search(query, have), ""
+                return closure_store.flathub_popular(have), ""
+            except (OSError, ValueError):
+                return [], "Flathub is not reachable (offline?). Arch and Windows programs are still listed."
+
+        def _apply_flathub(found: Any) -> None:
+            if run != state["run"]:
+                return
+            catalogue["flathub"], note = found
+            render()
+            store_note.set_text(note)
+            if query:
+                total = sum(len(v) for v in catalogue.values())
+                set_status(f"{total} {'program matches' if total == 1 else 'programs match'} '{query}'." if total else f"Nothing matches '{query}'.")
+
+        catalogue["flathub"] = []
+        in_thread(_local, _apply_local)
+        in_thread(_flathub, _apply_flathub)
+
+    def choose_filter(key: str, btn: Gtk.RadioButton) -> None:
+        if btn.get_active():
+            state["filter"] = key
+            render()
+
+    filters = Gtk.Box()
+    filters.get_style_context().add_class("linked")
+    filters.get_style_context().add_class("cl-modes")
+    group: Optional[Gtk.RadioButton] = None
+    for key, title in (("all", "All"), ("arch", "Arch"), ("flathub", "Flathub"), ("windows", "Windows")):
+        radio = Gtk.RadioButton.new_with_label_from_widget(group, title)
+        radio.set_mode(False)  # drawn as a toggle button
+        group = group or radio
+        radio.connect("toggled", lambda b, k=key: choose_filter(k, b))
+        filters.pack_start(radio, False, False, 0)
+
+    def update_all() -> None:
+        def _flatpaks() -> None:
+            if shutil.which("flatpak"):
+                run_logged(["flatpak", "update", "--user", "-y", "--noninteractive"], pkg_buf, "Flatpak update",
+                           done=lambda: search())
+            else:
+                search()
+
+        run_logged(["pkexec", "/usr/bin/pacman", "-Syu", "--noconfirm"], pkg_buf, "System update", done=_flatpaks)
 
     search_entry.connect("activate", search)
     search_entry.connect("search-changed", lambda w: None if w.get_text().strip() else search())
     search_row = Gtk.Box(spacing=8)
     search_row.pack_start(search_entry, True, True, 0)
     search_row.pack_start(button("Search", search, "suggested-action"), False, False, 0)
-    p5.pack_start(card("App store", search_row, results_scroll, hbox(
+    p5.pack_start(card("App store", search_row, filters, store_note, results_scroll, hbox(
         button("Install from a file...", open_program),
-        button("Search on Flathub", search_flathub, tip="Downloaded .flatpakref files open with Closure OS"),
-        button("Update the whole system", lambda: pacman(["-Syu", "--noconfirm"], "System update")),
+        button("Update the whole system", update_all, tip="System packages first, then Flathub apps"),
     ), pkg_log), False, False, 0)
     add_page(4, p5)
 

@@ -1,0 +1,75 @@
+{
+  "comment": "Curated Windows programs. The installer is downloaded from the publisher and run in its own prefix (win-<id>). Launcher addresses and components follow the Lutris install scripts; 'github' picks the newest release and 'url' is the fallback.",
+  "recipes": [
+    {
+      "id": "steam",
+      "name": "Steam",
+      "summary": "Game store and library (Windows client, for Windows-only games)",
+      "url": "https://cdn.steamstatic.com/client/installer/SteamSetup.exe",
+      "verbs": ["win10", "corefonts"],
+      "launch": ["Program Files (x86)/Steam/steam.exe"]
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games Launcher",
+      "summary": "Epic Games Store",
+      "url": "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi",
+      "verbs": ["corefonts"],
+      "launch": ["Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
+                 "Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win*/EpicGamesLauncher.exe"]
+    },
+    {
+      "id": "battlenet",
+      "name": "Battle.net",
+      "summary": "Blizzard games launcher",
+      "url": "https://www.battle.net/download/getInstallerForGame?os=win&version=LIVE&gameProgram=BATTLENET_APP",
+      "filename": "Battle.net-Setup.exe",
+      "verbs": [],
+      "launch": ["Program Files (x86)/Battle.net/Battle.net Launcher.exe"]
+    },
+    {
+      "id": "ubisoft",
+      "name": "Ubisoft Connect",
+      "summary": "Ubisoft games launcher",
+      "url": "https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe",
+      "verbs": ["d3dcompiler_43", "corefonts"],
+      "launch": ["Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe"]
+    },
+    {
+      "id": "ea",
+      "name": "EA app",
+      "summary": "Electronic Arts games launcher",
+      "url": "https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe",
+      "verbs": ["win10", "corefonts", "physx"],
+      "launch": ["Program Files/Electronic Arts/EA Desktop/EA Desktop/EALauncher.exe"]
+    },
+    {
+      "id": "notepadpp",
+      "name": "Notepad++",
+      "summary": "Text and code editor",
+      "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe",
+      "github": "notepad-plus-plus/notepad-plus-plus",
+      "asset": "\\.Installer\\.x64\\.exe$",
+      "verbs": [],
+      "launch": ["Program Files/Notepad++/notepad++.exe"]
+    },
+    {
+      "id": "7zip",
+      "name": "7-Zip",
+      "summary": "Archive manager",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-x64.exe",
+      "github": "ip7z/7zip",
+      "asset": "-x64\\.exe$",
+      "verbs": [],
+      "launch": ["Program Files/7-Zip/7zFM.exe"]
+    },
+    {
+      "id": "sumatrapdf",
+      "name": "SumatraPDF",
+      "summary": "Light PDF, e-book and comic reader",
+      "url": "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64-install.exe",
+      "verbs": [],
+      "launch": ["Program Files/SumatraPDF/SumatraPDF.exe", "users/*/AppData/Local/SumatraPDF/SumatraPDF.exe"]
+    }
+  ]
+}

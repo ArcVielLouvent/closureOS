@@ -119,6 +119,10 @@ pacman-contrib
 
 # Integrated OS-Level Proton / Windows Compatibility Base Layer (Multilib Vulkan/Mesa RADV + WoW64)
 wine
+# Windows apps: components for a new prefix (fonts, Visual C++ runtime, DXVK)
+winetricks
+cabextract
+unzip
 mesa
 vulkan-radeon
 lib32-mesa

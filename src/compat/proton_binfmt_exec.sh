@@ -13,9 +13,7 @@ if [[ -z "${EXE_PATH}" ]]; then
 fi
 
 ABS_EXE="$(readlink -f "${EXE_PATH}" 2>/dev/null || echo "${EXE_PATH}")"
-APP_SLUG="$(basename "${ABS_EXE%.*}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
-[[ -z "${APP_SLUG}" ]] && APP_SLUG="default"
-
+# the runner names the prefix after the program (never one shared "setup" prefix for every installer)
 exec /usr/bin/python3 /usr/lib/closure-os/compat/closure_proton_runner.py \
-    --prefix "${APP_SLUG}" \
+    --prefix auto \
     "${ABS_EXE}" "$@"

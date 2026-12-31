@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -48,6 +50,98 @@ DEFAULT_PREFIX_CONFIG: Dict[str, Any] = {
     "esync_fsync_fallback": True,
     "gamemode_auto_freeze": False,
 }
+
+
+# Names that say nothing about the program: two of these must never share one prefix
+GENERIC_STEMS = frozenset({"setup", "install", "installer", "setup_x64", "setup-x64", "update", "updater",
+                           "launcher", "start", "game", "app", "main", "run"})
+GENERIC_FOLDERS = frozenset({"", "downloads", "desktop", "documents", "tmp", "temp", "home", "bin", "app",
+                             "x64", "x86", "win32", "win64"})
+# What a new Wine prefix gets on first use (GE-Proton and UMU ship their own)
+DEFAULT_COMPONENTS = ("corefonts", "vcrun2022")
+MAX_COMPONENT_ATTEMPTS = 3
+COMPONENT_TIMEOUT_SEC = 900
+DXVK_DLLS = "d3d8,d3d9,d3d10core,d3d11,dxgi"
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9._-]+", "-", text.strip().lower()).strip("-.") or "app"
+
+
+def prefix_for(exe_path: str) -> str:
+    """The prefix a program belongs to: where it already lives, else its name, its folder or its path."""
+    path = Path(exe_path).absolute()
+    try:
+        return path.relative_to(PREFIX_ROOT.absolute()).parts[0]
+    except (ValueError, IndexError):
+        pass
+    stem = _slug(path.stem)
+    if stem not in GENERIC_STEMS:
+        return stem
+    folder = _slug(path.parent.name) if path.parent.name else ""
+    if folder not in GENERIC_FOLDERS:
+        return folder
+    return f"{stem}-{hashlib.sha1(str(path).encode('utf-8', 'surrogateescape')).hexdigest()[:6]}"
+
+
+def _read_components(compat_dir: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads((compat_dir / "components.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _notify(message: str) -> None:
+    print(f"[Closure Proton] {message}", file=sys.stderr, flush=True)
+    if shutil.which("notify-send") and os.environ.get("WAYLAND_DISPLAY"):
+        subprocess.run(["notify-send", "-a", "Closure OS", "Windows apps", message], check=False)
+
+
+def ensure_components(compat_dir: Path, env: Dict[str, str], engine: str, wine: str, verbs: Any = (),
+                      use_dxvk: bool = False, run: Any = subprocess.run) -> None:
+    """Fonts, the Visual C++ runtime and DXVK, installed by winetricks the first time a prefix is used.
+
+    A download that fails (offline, or the publisher changed a file) never blocks the program: it is tried
+    again on a later start, at most MAX_COMPONENT_ATTEMPTS times.
+    """
+    if engine != "proton-integrated-wow64" or os.environ.get("CLOSURE_SKIP_COMPONENTS"):
+        return
+    state = _read_components(compat_dir)
+    installed = list(state.get("installed", []))
+    attempts = dict(state.get("attempts", {}))
+    wanted = list(state.get("wanted", DEFAULT_COMPONENTS))
+    wanted += [v for v in [*verbs, *(["dxvk"] if use_dxvk else [])] if v not in wanted]
+    pending = [v for v in wanted if v not in installed and attempts.get(v, 0) < MAX_COMPONENT_ATTEMPTS]
+    if not pending:
+        return
+    winetricks = shutil.which("winetricks")
+    if not winetricks:
+        print("[Closure Proton] winetricks is missing: no extra components installed", file=sys.stderr)
+        return
+    _notify(f"Preparing Windows components ({', '.join(pending)}). First start only, needs internet.")
+    for verb in pending:
+        try:
+            ok = run([winetricks, "-q", verb], env=dict(env, WINE=wine), timeout=COMPONENT_TIMEOUT_SEC,
+                     check=False).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+        if ok:
+            installed.append(verb)
+        else:
+            attempts[verb] = attempts.get(verb, 0) + 1
+            print(f"[Closure Proton] component {verb} could not be installed", file=sys.stderr)
+        compat_dir.mkdir(parents=True, exist_ok=True)
+        (compat_dir / "components.json").write_text(
+            json.dumps({"wanted": wanted, "installed": installed, "attempts": attempts}), encoding="utf-8")
+
+
+def apply_dxvk_override(compat_dir: Path, env: Dict[str, str]) -> None:
+    """The SSD can move to a PC without Vulkan: use Wine's own Direct3D there, even if DXVK is installed."""
+    if env.get("PROTON_USE_WINED3D") != "1" or "dxvk" not in _read_components(compat_dir).get("installed", []):
+        return
+    current = env.get("WINEDLLOVERRIDES", "")
+    env["WINEDLLOVERRIDES"] = ";".join(filter(None, [current, f"{DXVK_DLLS}=b"]))
 
 
 def discover_proton_runtime() -> Tuple[str, Optional[str], str]:
@@ -237,7 +331,8 @@ def windows_argv(exe_path: str, extra_args: List[str]) -> List[str]:
     return [exe_path, *extra_args]
 
 
-def run_windows_app(prefix_name: str, exe_path: str, extra_args: List[str], auto_heal_on_crash: bool = True) -> int:
+def run_windows_app(prefix_name: str, exe_path: str, extra_args: List[str], auto_heal_on_crash: bool = True,
+                    verbs: Any = ()) -> int:
     caps = detect_runtime_capabilities()
     engine = str(caps["runtime_engine"])
     binary = caps["binary"]
@@ -246,6 +341,9 @@ def run_windows_app(prefix_name: str, exe_path: str, extra_args: List[str], auto
         return 127
 
     compat_dir, env = build_proton_env(prefix_name)
+    if Path(exe_path).is_file():  # not for built-ins such as "cmd"
+        ensure_components(compat_dir, env, engine, str(binary), verbs, env.get("PROTON_USE_WINED3D") == "0")
+    apply_dxvk_override(compat_dir, env)
 
     target = windows_argv(exe_path, extra_args)
     if engine == "proton":
@@ -267,7 +365,7 @@ def main() -> int:
     parser.add_argument("--probe", action="store_true", help="Print Proton subsystem capabilities as JSON")
     parser.add_argument("--list-prefixes", action="store_true", help="List isolated Proton prefixes as JSON")
     parser.add_argument("--create-prefix", metavar="NAME", help="Create or update an isolated Proton prefix")
-    parser.add_argument("--prefix", default="default", help="Isolated Proton prefix name")
+    parser.add_argument("--prefix", default="auto", help="Isolated Proton prefix name (default: from the program)")
     parser.add_argument("--no-auto-heal", action="store_true", help="Disable automatic Cardinal prefix heal on crash")
     parser.add_argument("exe", nargs="?", help="Windows .exe path or built-in Windows binary (e.g., cmd)")
     parser.add_argument("args", nargs=argparse.REMAINDER, help="Arguments passed to Windows app")
@@ -285,7 +383,10 @@ def main() -> int:
     if not opts.exe:
         parser.print_help()
         return 1
-    return run_windows_app(opts.prefix, opts.exe, opts.args, auto_heal_on_crash=not opts.no_auto_heal)
+    prefix = opts.prefix
+    if prefix == "auto":
+        prefix = prefix_for(opts.exe) if Path(opts.exe).is_file() else "default"
+    return run_windows_app(prefix, opts.exe, opts.args, auto_heal_on_crash=not opts.no_auto_heal)
 
 
 if __name__ == "__main__":
