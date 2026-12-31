@@ -228,16 +228,20 @@ class CardinalDaemon:
         self._persist_state()
 
     async def _psi_and_unit_loop(self) -> None:
+        next_unit_check = 0.0
         while self._running:
             psi = self.observer.read_psi()
             if psi.available and psi.mem_some_avg10 >= self.cfg.psi_memory_critical:
                 action = self.containment.apply_psi_containment(psi.mem_some_avg10, is_proton_event=False)
                 self._record_event({"containment": action.action, "mem_psi": psi.mem_some_avg10})
 
-            anomalies = self.observer.check_monitored_units()
-            self.forget_recovered({a.target for a in anomalies})
-            for anomaly in anomalies:
-                await self.event_queue.put(anomaly)
+            now = self.clock()
+            if now >= next_unit_check:
+                next_unit_check = now + self.cfg.unit_interval_sec
+                anomalies = self.observer.check_monitored_units()
+                self.forget_recovered({a.target for a in anomalies})
+                for anomaly in anomalies:
+                    await self.event_queue.put(anomaly)
 
             self._persist_state()
             await asyncio.sleep(self.cfg.psi_interval_sec)

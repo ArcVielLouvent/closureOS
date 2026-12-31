@@ -141,6 +141,7 @@ class CardinalConfig:
     psi_io_warn: float = 30.0
 
     psi_interval_sec: float = 2.0
+    unit_interval_sec: float = 10.0  # asking systemd costs PID 1 time, reading PSI does not
     integrity_interval_sec: float = 30.0
 
     full_spectrum_self_healing: bool = FULL_SPECTRUM_SELF_HEALING

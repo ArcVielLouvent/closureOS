@@ -143,5 +143,32 @@ class UnitProbe(unittest.TestCase):
         self.assertEqual(self._boot_probe("", "degraded"), ["tlp.service"])
 
 
+class SystemdIsNotPolledConstantly(unittest.TestCase):
+    def test_units_are_checked_far_less_often_than_memory_pressure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ.setdefault("CARDINAL_STATE_FILE", str(Path(tmp) / "state.json"))
+            cfg = replace(CardinalConfig(), psi_interval_sec=0.01, unit_interval_sec=0.1)
+            daemon = CardinalDaemon(cfg)
+            calls = {"psi": 0, "units": 0}
+            read_psi = daemon.observer.read_psi
+
+            def psi():
+                calls["psi"] += 1
+                daemon._running = calls["psi"] < 25
+                return read_psi()
+
+            def units():
+                calls["units"] += 1
+                return []
+
+            daemon.observer.read_psi = psi
+            daemon.observer.check_monitored_units = units
+            daemon._persist_state = lambda: None
+            asyncio.run(daemon._psi_and_unit_loop())
+        self.assertEqual(calls["psi"], 25)
+        self.assertGreaterEqual(calls["units"], 2)
+        self.assertLessEqual(calls["units"], 8)
+
+
 if __name__ == "__main__":
     unittest.main()
