@@ -92,6 +92,7 @@ build_menu() {
     set_default GRUB_GFXPAYLOAD_LINUX keep
     set_default GRUB_TERMINAL_OUTPUT gfxterm
     set_default GRUB_DISABLE_OS_PROBER true # 35_closure_systems looks for other systems at every boot
+    set_default GRUB_DISABLE_BOOTNEXT true # firmware entries would list those systems a second time
     sed -i '/^GRUB_THEME=/d' "${ETC}/default/grub"
 
     # Closure's own scripts replace these. A grub update makes them executable again; the hook reruns us.

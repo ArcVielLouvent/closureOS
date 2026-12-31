@@ -126,5 +126,17 @@ class PortableLoaderTest(unittest.TestCase):
             self.assertEqual(self.installs(ApplyTree(directory).apply("--installer")), [])
 
 
+class BootMenuSettingsTest(unittest.TestCase):
+    def test_firmware_entries_are_not_listed_a_second_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tree = ApplyTree(directory)
+            (tree.root / "etc/grub.d").mkdir(parents=True)
+            script = tree.root / "etc/grub.d/31_efi_bootnext"
+            script.write_text("#!/bin/sh\n")
+            script.chmod(0o755)
+            tree.apply()
+            self.assertIn("GRUB_DISABLE_BOOTNEXT=true", (tree.root / "etc/default/grub").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
