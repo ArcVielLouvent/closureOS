@@ -2,6 +2,17 @@
 # Closure OS — keeps the desktop shell (Quickshell) alive and stops a crash loop instead of spinning.
 # More than 3 crashes within 30 seconds: stop restarting, open a fallback terminal, tell Cardinal.
 CMD="${CLOSURE_SHELL_CMD:-qs -c prts}"
+# Without a GPU driver (safe graphics, an unknown card) every animation frame is computed by the processor:
+# keep the desktop still there. CLOSURE_REDUCED_MOTION=0 or 1 set by the user wins.
+if [ -z "${CLOSURE_REDUCED_MOTION:-}" ]; then
+    CLOSURE_REDUCED_MOTION=1
+    for drv in "${CLOSURE_DRM_DIR:-/sys/class/drm}"/renderD*/device/driver; do
+        case "$(readlink "$drv" 2>/dev/null)" in
+            */amdgpu | */radeon | */i915 | */xe | */nouveau | */nvidia | */vmwgfx) CLOSURE_REDUCED_MOTION=0 ;;
+        esac
+    done
+    export CLOSURE_REDUCED_MOTION
+fi
 MAX="${CLOSURE_GUARD_MAX:-3}"
 WINDOW="${CLOSURE_GUARD_WINDOW:-30}"
 RUN="${XDG_RUNTIME_DIR:-/tmp}/closure"

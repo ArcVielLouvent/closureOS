@@ -165,7 +165,14 @@ Scope {
                     smooth: true
                     mipmap: true
                     asynchronous: true
-                    transform: Scale { id: breath; origin.x: body.width / 2; origin.y: body.height }
+                    // Idle motion moves in half-pixel steps: a frame is drawn only when she really moved (about
+                    // a third of the redraws of a free-running animation, which matters on a small laptop)
+                    property real swell: 0  // pixels she grows while breathing in
+                    transform: Scale {
+                        origin.x: body.width / 2
+                        origin.y: body.height
+                        yScale: body.height > 0 ? 1 + Math.round(body.swell * 2) / 2 / body.height : 1
+                    }
                 }
 
                 Repeater {
@@ -176,7 +183,7 @@ Scope {
                         required property var modelData
                         required property int index
                         x: modelData.x * actor.k + lean
-                        y: modelData.y * actor.k + drift
+                        y: modelData.y * actor.k + Math.round(drift * 2) / 2
                         width: modelData.w * actor.k
                         height: modelData.h * actor.k
                         source: Theme.companionDir + modelData.file
@@ -209,8 +216,8 @@ Scope {
 
                 SequentialAnimation {
                     id: breatheOnce
-                    NumberAnimation { target: breath; property: "yScale"; to: 1.008; duration: 900; easing.type: Easing.InOutSine }
-                    NumberAnimation { target: breath; property: "yScale"; to: 1.0; duration: 1100; easing.type: Easing.InOutSine }
+                    NumberAnimation { target: body; property: "swell"; to: 3.5; duration: 900; easing.type: Easing.InOutSine }
+                    NumberAnimation { target: body; property: "swell"; to: 0; duration: 1100; easing.type: Easing.InOutSine }
                 }
                 Timer {
                     interval: 11000

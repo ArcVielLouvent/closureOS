@@ -66,6 +66,28 @@ class TestShellGuard(unittest.TestCase):
         rc, runs, notes, _terminal, _reports = self.run_guard(body)
         self.assertEqual((rc, runs, notes), (0, 9, ""))
 
+    def animations_off_for(self, driver: str = "", preset: str = "") -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            drm = Path(tmp) / "drm"
+            if driver:
+                (drm / "renderD128" / "device").mkdir(parents=True)
+                (drm / "renderD128" / "device" / "driver").symlink_to(f"/sys/bus/pci/drivers/{driver}")
+            env = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": tmp, "CLOSURE_DRM_DIR": str(drm),
+                   "CLOSURE_SHELL_CMD": str(Path(tmp) / "shell")}
+            if preset:
+                env["CLOSURE_REDUCED_MOTION"] = preset
+            Path(tmp, "shell").write_text(f'#!/bin/sh\nprintf %s "$CLOSURE_REDUCED_MOTION" > "{tmp}/value"\n')
+            Path(tmp, "shell").chmod(0o755)
+            subprocess.run(["sh", str(GUARD)], env=env, timeout=20, check=True)
+            return Path(tmp, "value").read_text()
+
+    def test_the_desktop_stands_still_when_the_processor_has_to_draw_everything(self) -> None:
+        self.assertEqual(self.animations_off_for(), "1")  # safe graphics: no render node at all
+        self.assertEqual(self.animations_off_for("virtio_gpu"), "1")
+        self.assertEqual(self.animations_off_for("amdgpu"), "0")
+        self.assertEqual(self.animations_off_for("i915"), "0")
+        self.assertEqual(self.animations_off_for("amdgpu", preset="1"), "1")
+
 
 if __name__ == "__main__":
     unittest.main()

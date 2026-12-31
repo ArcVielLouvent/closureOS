@@ -13,9 +13,12 @@ Rectangle {
     color: Theme.line
 
     Rectangle {
+        // the glide is tracked apart from the width: CPU and RAM jitter every poll, and a redraw is only
+        // worth it when the bar moves by a whole pixel
+        property real glide: meter.width * Math.max(0, Math.min(100, meter.value)) / 100
+        Behavior on glide { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
         height: parent.height
-        width: parent.width * Math.max(0, Math.min(100, meter.value)) / 100
+        width: Math.round(glide)
         color: meter.value > meter.warn ? Theme.crimsonBright : Theme.crimson
-        Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
     }
 }
