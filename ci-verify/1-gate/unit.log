@@ -1,0 +1,119 @@
+test_cgroup_freeze_and_gaming_mode (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_cgroup_freeze_and_gaming_mode) ... ok
+test_full_spectrum_policy_flags_enabled (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_full_spectrum_policy_flags_enabled) ... ok
+test_integrated_proton_binfmt_and_decoupled_atomic_updater_rollback (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_integrated_proton_binfmt_and_decoupled_atomic_updater_rollback) ... /usr/lib/python3.12/tarfile.py:2301: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+  warnings.warn(
+ok
+test_integrity_checker_detects_core_tamper (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_integrity_checker_detects_core_tamper) ... ok
+test_proton_runner_capabilities_and_headless_env (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_proton_runner_capabilities_and_headless_env) ... [Closure Proton] 3D renderer: wined3d (no hardware Vulkan device; using OpenGL)
+ok
+test_recovery_dispatcher_heals_isolated_proton_prefix_and_drivers (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_recovery_dispatcher_heals_isolated_proton_prefix_and_drivers) ... ok
+test_recovery_dispatcher_protects_unsaved_data_editors (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_recovery_dispatcher_protects_unsaved_data_editors) ... ok
+test_state_observer_classifies_all_os_layers (test_cardinal_and_assets.TestCardinalFullSpectrumSelfHealingAndIntegratedProton.test_state_observer_classifies_all_os_layers) ... ok
+test_grub_theme_fonts_and_background (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_grub_theme_fonts_and_background) ... ok
+test_icons_dock_six_plus_emblem_svgs_are_valid (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_icons_dock_six_plus_emblem_svgs_are_valid) ... ok
+test_plymouth_script_uses_only_existing_sprites_and_has_three_phases (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_plymouth_script_uses_only_existing_sprites_and_has_three_phases) ... ok
+test_repo_layout_matches_locked_structure (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_repo_layout_matches_locked_structure) ... ok
+test_sprites_are_transparent_cutouts_about_450px (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_sprites_are_transparent_cutouts_about_450px) ... ok
+test_wallpapers_resolutions_and_distinct_content (test_cardinal_and_assets.TestClosureAssetsAndBranding.test_wallpapers_resolutions_and_distinct_content) ... /home/runner/work/closureOS/closureOS/tests/unit/test_cardinal_and_assets.py:234: ResourceWarning: unclosed file <_io.BufferedReader name='/home/runner/work/closureOS/closureOS/assets/wallpapers/prts-wireframe-red.png'>
+  self.assertEqual(Image.open(wdir / f"{stem}.png").size, (1920, 1080))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/closureOS/closureOS/tests/unit/test_cardinal_and_assets.py:235: ResourceWarning: unclosed file <_io.BufferedReader name='/home/runner/work/closureOS/closureOS/assets/wallpapers/prts-wireframe-red-1366x768.png'>
+  self.assertEqual(Image.open(wdir / f"{stem}-1366x768.png").size, (1366, 768))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/closureOS/closureOS/tests/unit/test_cardinal_and_assets.py:234: ResourceWarning: unclosed file <_io.BufferedReader name='/home/runner/work/closureOS/closureOS/assets/wallpapers/prts-obsidian-emblem.png'>
+  self.assertEqual(Image.open(wdir / f"{stem}.png").size, (1920, 1080))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/runner/work/closureOS/closureOS/tests/unit/test_cardinal_and_assets.py:235: ResourceWarning: unclosed file <_io.BufferedReader name='/home/runner/work/closureOS/closureOS/assets/wallpapers/prts-obsidian-emblem-1366x768.png'>
+  self.assertEqual(Image.open(wdir / f"{stem}-1366x768.png").size, (1366, 768))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_closure_ws_state_tracking (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_closure_ws_state_tracking) ... ok
+test_installer_dual_mode_and_theme (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_installer_dual_mode_and_theme) ... ok
+test_labwc_rc_xml_workspaces_gaps_and_keybinds (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_labwc_rc_xml_workspaces_gaps_and_keybinds) ... ok
+test_labwc_theme_palette_and_autostart (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_labwc_theme_palette_and_autostart) ... ok
+test_launcher_json_single_source_of_truth (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_launcher_json_single_source_of_truth) ... ok
+test_qml_files_have_balanced_braces (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_qml_files_have_balanced_braces) ... ok
+test_quickshell_entrypoint_loads_four_modules_and_tokens (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_quickshell_entrypoint_loads_four_modules_and_tokens) ... ok
+test_sddm_theme_contract (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_sddm_theme_contract) ... ok
+test_sysinfo_script_emits_valid_json_line (test_cardinal_and_assets.TestLabwcQuickshellSddmStack.test_sysinfo_script_emits_valid_json_line) ... /usr/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_all_config_json_and_polkit_xml_are_valid (test_cardinal_and_assets.TestRepositoryStaticIntegrityAndArchFoundation.test_all_config_json_and_polkit_xml_are_valid) ... ok
+test_all_python_files_compile_cleanly (test_cardinal_and_assets.TestRepositoryStaticIntegrityAndArchFoundation.test_all_python_files_compile_cleanly) ... ok
+test_all_shell_scripts_pass_bash_syntax_check (test_cardinal_and_assets.TestRepositoryStaticIntegrityAndArchFoundation.test_all_shell_scripts_pass_bash_syntax_check) ... ok
+test_arch_foundation_manifest_firstboot_archiso_and_python313_auth (test_cardinal_and_assets.TestRepositoryStaticIntegrityAndArchFoundation.test_arch_foundation_manifest_firstboot_archiso_and_python313_auth) ... ok
+test_4_category_launcher_polkit_dunst_chrome_and_hardware (test_cardinal_and_assets.TestZeroTerminalGUIAndHardwareConfigs.test_4_category_launcher_polkit_dunst_chrome_and_hardware) ... ok
+test_control_hub_7_tabs_and_arch_validators (test_cardinal_and_assets.TestZeroTerminalGUIAndHardwareConfigs.test_control_hub_7_tabs_and_arch_validators) ... ok
+test_graphical_installer_archiso_disk_filter_and_polkit_argv (test_cardinal_and_assets.TestZeroTerminalGUIAndHardwareConfigs.test_graphical_installer_archiso_disk_filter_and_polkit_argv) ... ok
+test_paths_with_traversal_never_reach_the_root_helper (test_cardinal_hardening.TestCardinalHardening.test_paths_with_traversal_never_reach_the_root_helper) ... ok
+test_socket_is_private_and_accepts_crash_loop_reports (test_cardinal_hardening.TestCardinalHardening.test_socket_is_private_and_accepts_crash_loop_reports) ... ok
+test_every_splash_entry_ignores_serial_consoles (test_desktop_regressions.TestBootSplashIsVisible.test_every_splash_entry_ignores_serial_consoles) ... ok
+test_reveal_is_held_before_plymouth_quits (test_desktop_regressions.TestBootSplashIsVisible.test_reveal_is_held_before_plymouth_quits) ... ok
+test_alacritty_keeps_server_side_title_bar (test_desktop_regressions.TestTerminalCanBeClosed.test_alacritty_keeps_server_side_title_bar) ... ok
+test_build_ships_theme_installer_handler_and_shell_guard (test_desktop_regressions.TestWiring.test_build_ships_theme_installer_handler_and_shell_guard) ... ok
+test_installed_system_is_portable_and_not_passwordless (test_desktop_regressions.TestWiring.test_installed_system_is_portable_and_not_passwordless) ... ok
+test_installer_lays_out_snapshots_that_rollback_understands (test_desktop_regressions.TestWiring.test_installer_lays_out_snapshots_that_rollback_understands) ... ok
+test_installer_never_depends_on_the_boot_medium_for_the_kernel (test_desktop_regressions.TestWiring.test_installer_never_depends_on_the_boot_medium_for_the_kernel) ... ok
+test_rtl8821ce_power_saving_is_off (test_desktop_regressions.TestWiring.test_rtl8821ce_power_saving_is_off) ... ok
+test_events (test_hub_parsers.TestCardinalText.test_events) ... ok
+test_replies (test_hub_parsers.TestCardinalText.test_replies) ... ok
+test_parse (test_hub_parsers.TestPacmanSearch.test_parse) ... ok
+test_colons_in_ssid_duplicates_and_order (test_hub_parsers.TestWifiList.test_colons_in_ssid_duplicates_and_order) ... ok
+test_connect_argv (test_hub_parsers.TestWifiList.test_connect_argv) ... ok
+test_foreign_packages_fall_back_to_a_name_search (test_install_any.TestDetectKind.test_foreign_packages_fall_back_to_a_name_search) ... ok
+test_kinds (test_install_any.TestDetectKind.test_kinds) ... ok
+test_plan_never_uses_a_shell_string (test_install_any.TestDetectKind.test_plan_never_uses_a_shell_string) ... ok
+test_windows_files_run_in_their_own_prefix (test_install_any.TestDetectKind.test_windows_files_run_in_their_own_prefix) ... ok
+test_msi_and_batch_need_an_interpreter (test_install_any.TestWindowsArgv.test_msi_and_batch_need_an_interpreter) ... ok
+test_fallback_policy_matches_config_policy_json (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_fallback_policy_matches_config_policy_json) ... ok
+test_guardrail_allows_proton_prefix_heal_and_protects_unsaved_editors (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_guardrail_allows_proton_prefix_heal_and_protects_unsaved_editors) ... ok
+test_guardrail_blocks_shell_injection_protected_paths_and_bad_args (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_guardrail_blocks_shell_injection_protected_paths_and_bad_args) ... ok
+test_mcp_initialize_and_tools_list (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_mcp_initialize_and_tools_list) ... ok
+test_resources_list_and_read (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_resources_list_and_read) ... ok
+test_safe_tool_execution_and_audit_log (test_mcp_and_server_mode.TestMCPToolCallingAndGuardrails.test_safe_tool_execution_and_audit_log) ... ok
+test_closure_mode_dry_run_server_and_desktop (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_closure_mode_dry_run_server_and_desktop) ... ok
+test_firewall_helper_refuses_exposing_mcp_port_7878 (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_firewall_helper_refuses_exposing_mcp_port_7878) ... ok
+test_nftables_default_deny_firewall (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_nftables_default_deny_firewall) ... ok
+test_openssh_hardening_dropin (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_openssh_hardening_dropin) ... ok
+test_server_sysctl_bbr_and_tuning (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_server_sysctl_bbr_and_tuning) ... ok
+test_server_tlp_disables_nic_and_usb_sleep (test_mcp_and_server_mode.TestServerOSDualProfileConfigs.test_server_tlp_disables_nic_and_usb_sleep) ... ok
+test_log_rotates_instead_of_growing_forever (test_portability.AuditLog.test_log_rotates_instead_of_growing_forever) ... ok
+test_any_file_can_be_dropped_on_the_installer (test_portability.Fuzz.test_any_file_can_be_dropped_on_the_installer) ... ok
+test_corrupt_update_marker (test_portability.Fuzz.test_corrupt_update_marker) ... ok
+test_text_parsers (test_portability.Fuzz.test_text_parsers) ... ok
+test_full_disk_boots_uefi_and_bios_from_any_machine (test_portability.InstallerPortability.test_full_disk_boots_uefi_and_bios_from_any_machine) ... ok
+test_hardware_coverage (test_portability.InstallerPortability.test_hardware_coverage) ... ok
+test_baseline_is_read_from_the_dll (test_portability.Renderer.test_baseline_is_read_from_the_dll) ... ok
+test_early_gcn_keeps_dxvk3 (test_portability.Renderer.test_early_gcn_keeps_dxvk3) ... ok
+test_firmware_failures_are_extracted (test_portability.Renderer.test_firmware_failures_are_extracted) ... ok
+test_modern_gpu_uses_dxvk (test_portability.Renderer.test_modern_gpu_uses_dxvk) ... ok
+test_no_vulkan_or_software_only_falls_back_to_opengl (test_portability.Renderer.test_no_vulkan_or_software_only_falls_back_to_opengl) ... ok
+test_old_intel_is_too_old_for_dxvk3_but_fine_for_dxvk2 (test_portability.Renderer.test_old_intel_is_too_old_for_dxvk3_but_fine_for_dxvk2) ... ok
+test_override (test_portability.Renderer.test_override) ... ok
+test_a_healthy_unit_clears_the_verdict (test_repair_limits.RepairLimits.test_a_healthy_unit_clears_the_verdict) ... ok
+test_attempts_are_spaced_apart (test_repair_limits.RepairLimits.test_attempts_are_spaced_apart) ... ok
+test_gives_up_after_three_attempts_and_says_so_once (test_repair_limits.RepairLimits.test_gives_up_after_three_attempts_and_says_so_once) ... ok
+test_other_targets_are_not_blocked (test_repair_limits.RepairLimits.test_other_targets_are_not_blocked) ... ok
+test_newest_pre_update_snapshot_wins (test_rollback.TestPickSnapshot.test_newest_pre_update_snapshot_wins) ... ok
+test_root_returns_to_its_old_content_and_home_is_untouched (test_rollback.TestSwapRootOnBtrfs.test_root_returns_to_its_old_content_and_home_is_untouched) ... skipped 'needs root and btrfs-progs'
+test_clean_exit_ends_quietly (test_shell_guard.TestShellGuard.test_clean_exit_ends_quietly) ... ok
+test_crash_loop_trips_the_breaker (test_shell_guard.TestShellGuard.test_crash_loop_trips_the_breaker) ... ok
+test_requested_restarts_are_not_crashes (test_shell_guard.TestShellGuard.test_requested_restarts_are_not_crashes) ... ok
+test_failed_check_degrades_and_a_later_recovery_cannot_hide_it (test_update_health.DaemonPostUpdate.test_failed_check_degrades_and_a_later_recovery_cannot_hide_it) ... ok
+test_healthy_check_clears_the_marker (test_update_health.DaemonPostUpdate.test_healthy_check_clears_the_marker) ... ok
+test_state_reports_what_is_being_watched (test_update_health.DaemonPostUpdate.test_state_reports_what_is_being_watched) ... ok
+test_lost_wifi_lost_graphics_and_new_failures_are_reported (test_update_health.SnapshotAndEvaluate.test_lost_wifi_lost_graphics_and_new_failures_are_reported) ... ok
+test_second_update_before_reboot_keeps_the_last_good_baseline (test_update_health.SnapshotAndEvaluate.test_second_update_before_reboot_keeps_the_last_good_baseline) ... ok
+test_snapshot_ignores_virtual_interfaces_and_connectors (test_update_health.SnapshotAndEvaluate.test_snapshot_ignores_virtual_interfaces_and_connectors) ... ok
+test_unchanged_system_is_healthy (test_update_health.SnapshotAndEvaluate.test_unchanged_system_is_healthy) ... ok
+test_corrupt_download_keeps_the_previous_repo (test_update_repo.Repo.test_corrupt_download_keeps_the_previous_repo) ... ok
+test_verified_release_replaces_the_cache (test_update_repo.Repo.test_verified_release_replaces_the_cache) ... ok
+test_closure_files_have_an_owner (test_update_repo.Split.test_closure_files_have_an_owner) ... ok
+test_foreign_and_state_files_are_never_packaged (test_update_repo.Split.test_foreign_and_state_files_are_never_packaged) ... ok
+test_pinned_mirrorlist_keeps_versions_from_the_snapshot (test_update_repo.Split.test_pinned_mirrorlist_keeps_versions_from_the_snapshot) ... ok
+
+----------------------------------------------------------------------
+Ran 96 tests in 0.740s
+
+OK (skipped=1)

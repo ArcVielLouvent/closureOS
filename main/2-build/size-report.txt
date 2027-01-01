@@ -1,0 +1,167 @@
+== ISO boot files and system image
+/tmp/closure-archiso-work/mkarchiso/iso/arch/boot/x86_64/:
+total 222944
+-rw-r--r-- 1 root root  72998284 Jan  1 21:04 initramfs-linux-lts.img
+-rw-r--r-- 1 root root 119932678 Jan  1 21:04 initramfs-linux-zen.img
+-rw-r--r-- 1 root root  16564736 Jan  1 21:04 vmlinuz-linux-lts
+-rw-r--r-- 1 root root  18788864 Jan  1 21:04 vmlinuz-linux-zen
+
+/tmp/closure-archiso-work/mkarchiso/iso/arch/x86_64/:
+total 2011692
+-rw-r--r-- 1 root root 2059964416 Jan  1 21:15 airootfs.sfs
+-rw-r--r-- 1 root root        143 Jan  1 21:15 airootfs.sha512
+== Largest directories in the system image (MB)
+6049	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr
+4554	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib
+826	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code
+496	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share
+490	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine
+469	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware
+460	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib32
+421	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/extensions
+375	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/chromium
+363	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules
+335	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/electron42
+309	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firefox
+285	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/bin
+256	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include
+230	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/i386-windows
+220	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/x86_64-windows
+187	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/node_modules.asar.unpacked
+183	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules/7.3.11-zen1-2-zen
+181	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/modules/6.18.71-2-lts
+136	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/intel
+119	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/python3.14
+106	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/nvidia
+80	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/gir-1.0
+76	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/man
+70	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/wine
+66	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/code/out
+65	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/wine/windows
+55	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/qt6
+54	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firefox/browser
+47	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/man/man3
+47	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/python3.14/site-packages
+47	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/electron42/locales
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/wine
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/wine/x86_64-unix
+41	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/dri
+40	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/share/wine/nls
+40	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/firmware/mediatek
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/perl5/5.44
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/lib/perl5
+37	/tmp/closure-archiso-work/mkarchiso/x86_64/airootfs/usr/include/qt6
+== Largest packages (installed MB)
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+770.8 code
+592.9 wine
+446.8 chromium
+334.0 electron42
+308.1 firefox
+169.7 lib32-llvm-libs
+157.6 linux-zen
+156.2 linux-lts
+147.6 llvm-libs
+136.2 qt6-declarative
+104.1 linux-firmware-nvidia
+96.9 linux-firmware-intel
+74.0 python
+72.3 perl
+67.7 qt6-base
+57.5 linux-firmware-atheros
+55.1 sof-firmware
+55.1 lib32-mesa
+54.6 mesa
+54.1 gtk4
+53.2 gtk3
+50.9 boost-libs
+50.7 glibc
+50.2 ffmpeg
+45.0 lib32-gcc-libs
+43.8 vulkan-intel
+43.8 binutils
+43.3 lib32-vulkan-intel
+43.2 icu
+43.2 grub
+42.6 systemd
+41.5 intel-media-driver
+39.5 linux-firmware-mediatek
+38.4 glib2
+37.6 lib32-icu
+34.3 intel-ucode
+29.5 linux-firmware-amdgpu
+26.5 imath
+22.3 iso-codes
+21.9 x265
+21.8 linux-firmware-other
+20.8 gettext
+20.0 util-linux
+19.1 glycin
+19.0 stress-ng
+19.0 lib32-glibc
+18.7 appstream
+18.1 networkmanager
+17.7 coreutils
+17.6 vulkan-radeon
+== Inside the biggest trees (MB)
+303	code/extensions/copilot
+136	firmware/intel
+134	code/node_modules.asar.unpacked/@github/copilot-linux-x64
+106	firmware/nvidia
+61	code/extensions/mermaid-markdown-features
+40	firmware/mediatek
+37	code/node_modules.asar.unpacked/@microsoft/mxc-sdk
+33	modules/7.3.11-zen1-2-zen/kernel/drivers/net
+33	modules/6.18.71-2-lts/kernel/drivers/net
+31	firmware/amdgpu
+27	firmware/ath11k
+19	firmware/intel-ucode
+18	code/extensions/node_modules
+16	modules/7.3.11-zen1-2-zen/kernel/drivers/media
+16	firmware/ath12k
+15	modules/6.18.71-2-lts/kernel/drivers/media
+14	modules/7.3.11-zen1-2-zen/kernel/drivers/gpu
+12	modules/6.18.71-2-lts/kernel/drivers/gpu
+11	firmware/ath10k
+10	firmware/i915
+9	code/extensions/markdown-language-features
+8	firmware/brcm
+7	modules/7.3.11-zen1-2-zen/kernel/drivers/scsi
+7	modules/7.3.11-zen1-2-zen/kernel/drivers/iio
+7	modules/6.18.71-2-lts/kernel/drivers/iio
+7	firmware/rtw89
+7	code/node_modules.asar.unpacked/@vscode/os-proxy-resolver-linux-x64-gnu
+6	modules/6.18.71-2-lts/kernel/drivers/scsi
+6	firmware/xe
+6	firmware/ti-connectivity
+6	firmware/dpaa2
+6	firmware/cirrus
+6	code/extensions/microsoft-authentication
+5	modules/7.3.11-zen1-2-zen/kernel/drivers/usb
+5	modules/6.18.71-2-lts/kernel/drivers/usb
+4	modules/7.3.11-zen1-2-zen/kernel/drivers/infiniband
+4	modules/6.18.71-2-lts/kernel/drivers/infiniband
+4	firmware/qca
+4	firmware/cypress
+4	code/node_modules.asar.unpacked/@vscode/tree-sitter-wasm
+4	code/extensions/ms-vscode.js-debug
+3	modules/7.3.11-zen1-2-zen/kernel/drivers/platform
+3	modules/7.3.11-zen1-2-zen/kernel/drivers/input
+3	modules/7.3.11-zen1-2-zen/kernel/drivers/hwmon
+3	modules/6.18.71-2-lts/kernel/drivers/platform
+3	modules/6.18.71-2-lts/kernel/drivers/input
+3	modules/6.18.71-2-lts/kernel/drivers/hwmon
+3	firmware/radeon
+3	firmware/nxp
+3	firmware/cxgb4
+3	firmware/bnx2x
+3	code/extensions/ms-vscode.vscode-js-profile-table
+3	code/extensions/html-language-features
+2	modules/7.3.11-zen1-2-zen/kernel/drivers/md
+2	modules/7.3.11-zen1-2-zen/kernel/drivers/hid
+2	modules/6.18.71-2-lts/kernel/drivers/staging
+2	modules/6.18.71-2-lts/kernel/drivers/md
+2	modules/6.18.71-2-lts/kernel/drivers/hid
+2	firmware/ti
+2	firmware/phanfw.bin.zst

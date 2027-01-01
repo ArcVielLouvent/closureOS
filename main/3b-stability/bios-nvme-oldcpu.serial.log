@@ -1,0 +1,95 @@
+[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8]3008;start=f7905b04a9984354b2152d4eb0dd0a0a;user=root;hostname=closure-os;machineid=83115d54b7534a188210f3b450c44bed;bootid=ade5e5c30ce4459babb1a88000d6de14;pid=541;pidfdid=4374;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=9e65073f13924a37a4258226a1fba71a;type=service\P+q6E616D65\[c
+Closure OS 1.1.0 (PRTS-Crimson) 7.3.11-zen1-2-zen (ttyS0)
+
+closure-os login: root (automatic login)
+
+
+echo CLX_""UP
+]3008;start=0bd4450925d54d629f0237e5c857ee6c;user=root;hostname=closure-os;machineid=83115d54b7534a188210f3b450c44bed;bootid=ade5e5c30ce4459babb1a88000d6de14;pid=541;pidfdid=4374;comm=login;targetuser=root;sessionid=1;type=session\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\[?2004h[root@closure-os ~]# 
+[?2004l]3008;end=2fcc0178-6888-49fe-8b7e-7222a77853d1;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\[?2004h[root@closure-os ~]# echo CLX_""UP
+[?2004l]3008;start=fe7c2c97-3bc5-46a6-b6a4-a233c818f852;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\CLX_UP
+stty -echo; export TERM=dumb PS1='# '; printf '\nCLX1:%s:\n' $?
+]3008;end=fe7c2c97-3bc5-46a6-b6a4-a233c818f852;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\[?2004h[root@closure-os ~]# stty -echo; export TERM=dumb PS1='# '; printf '\nCLX1:%s:\n' $?
+[?2004l]3008;start=06a5d889-21eb-4117-8876-6407c8321a2a;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\
+CLX1:0:
+]3008;end=06a5d889-21eb-4117-8876-6407c8321a2a;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;start=679d1c62-0e54-4772-9d06-cc92cbdd3242;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\CLXRESULT [{"name": "systemd finished booting", "ok": true, "detail": "running"}, {"name": "no failed units", "ok": true, "detail": ""}, {"name": "display manager active", "ok": true, "detail": ""}, {"name": "NetworkManager active", "ok": true, "detail": ""}, {"name": "network card detected", "ok": true, "detail": "enp0s3:ethernet:connected"}, {"name": "Cardinal daemon answers", "ok": true, "detail": ""}, {"name": "GPU probe runs", "ok": true, "detail": "[] -> wined3d: no hardware Vulkan device; using OpenGL"}, {"name": "no firmware load failures", "ok": true, "detail": ""}, {"name": "AMD Radeon firmware installed", "ok": true, "detail": "743 247"}, {"name": "Vulkan driver present: radeon", "ok": true, "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"}, {"name": "Vulkan driver present: intel", "ok": true, "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"}, {"name": "Vulkan driver present: nouveau", "ok": true, "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"}, {"name": "Vulkan driver present: lvp", "ok": true, "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"}, {"name": "fallback UEFI loader on disk", "ok": true, "detail": ""}, {"name": "live-session passwordless sudo removed", "ok": true, "detail": ""}, {"name": "root is btrfs with rollback snapshots", "ok": true, "detail": ""}, {"name": "pacman keyring can verify packages", "ok": true, "detail": "183"}, {"name": "only NetworkManager configures the network", "ok": true, "detail": ""}, {"name": "boot does not wait for a network time server", "ok": true, "detail": ""}, {"name": "closing the lid suspends", "ok": true, "detail": "\n[Login]\n"}, {"name": "kernel has no panic/oops/lockup", "ok": true, "detail": ""}]
+
+CLX2:0:
+]3008;end=679d1c62-0e54-4772-9d06-cc92cbdd3242;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;start=92add5d7-0279-4b45-b894-c02cf1f95dde;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\CLXRESULT [{"name": "labwc session running", "ok": false, "detail": ""}, {"name": "shell running", "ok": false, "detail": ""}, {"name": "wallpaper process running", "ok": false, "detail": ""}, {"name": "shell still running after 20 s", "ok": false, "detail": ""}, {"name": "idle desktop RAM below 1800 MB", "ok": true, "detail": "450 MB"}, {"name": "shell restarts after being killed", "ok": false, "detail": ""}, {"name": "kernel has no panic/oops/lockup", "ok": true, "detail": ""}]
+
+CLX3:1:
+]3008;end=92add5d7-0279-4b45-b894-c02cf1f95dde;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;start=d911d48b-92d3-49c8-8d2f-05eaa8fc11e5;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\--- cmdline
+BOOT_IMAGE=/@/boot/vmlinuz-linux-zen root=UUID=e6799517-4331-4edf-98a7-ae47232274b4 rw rootflags=subvol=@ rootdelay=30 quiet splash plymouth.ignore-serial-consoles systemd.unified_cgroup_hierarchy=1 psi=1
+--- kernel display options
+CONFIG_SYSFB=y
+CONFIG_SYSFB_SIMPLEFB=y
+CONFIG_DRM_SYSFB_HELPER=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_VMWGFX=m
+CONFIG_DRM_VMWGFX_MKSSTATS=y
+CONFIG_FB_VESA=y
+CONFIG_FB_EFI=y
+--- drm devices
+/sys/class/drm:
+total 0
+-r--r--r-- 1 root root 4096 Jan  2 04:39 version
+--- framebuffers
+
+--- display hardware
+00:01.0 VGA compatible controller [0300]: VMware SVGA II Adapter [15ad:0405]
+	Subsystem: VMware SVGA II Adapter [15ad:0405]
+	Kernel modules: vmwgfx
+00:02.0 USB controller [0c03]: Red Hat, Inc. QEMU XHCI Host Controller [1b36:000d] (rev 01)
+	Subsystem: Red Hat, Inc. Device [1af4:1100]
+--- graphics modules
+vmwgfx                561152  0
+qxl                   102400  0
+virtio_gpu            118784  0
+virtio_dma_buf         12288  1 virtio_gpu
+bochs                  28672  0
+drm_buddy              12288  2 amdgpu,i915
+drm_panel_backlight_quirks    12288  1 amdgpu
+drm_ttm_helper         20480  4 vmwgfx,qxl,amdgpu,radeon
+ttm                   167936  6 vmwgfx,qxl,amdgpu,radeon,drm_ttm_helper,i915
+drm_exec               12288  3 qxl,amdgpu,radeon
+drm_suballoc_helper    24576  2 amdgpu,radeon
+drm_display_helper    331776  3 amdgpu,radeon,i915
+cec                   118784  3 drm_display_helper,amdgpu,i915
+--- kernel messages
+[    0.801680] [      T1] ACPI: bus type drm_connector registered
+[    0.818181] [      T1] simple-framebuffer simple-framebuffer.0: [drm] Registered 1 planes with drm panic
+[    0.818247] [      T1] [drm] Initialized simpledrm 1.0.0 for simple-framebuffer.0 on minor 0
+[    0.819081] [      T1] fbcon: Deferring console take-over
+[    0.819083] [      T1] simple-framebuffer simple-framebuffer.0: [drm] fb0: simpledrmdrmfb frame buffer device
+[    1.515552] [    T116] [drm] radeon kernel modesetting enabled.
+[    2.573925] [      T1] systemd[1]: Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm
+[    4.830626] [    T361] vmwgfx 0000:00:01.0: vgaarb: deactivate vga console
+[    4.834274] [    T361] vmwgfx 0000:00:01.0: [drm] FIFO at 0x00000000fe000000 size is 64 KiB
+[    4.834286] [    T361] vmwgfx 0000:00:01.0: [drm] VRAM at 0x00000000fd000000 size is 16384 KiB
+[    4.834329] [    T361] vmwgfx 0000:00:01.0: [drm] Running on SVGA version 2.
+[    4.834350] [    T361] vmwgfx 0000:00:01.0: [drm] Capabilities: rect copy, 
+[    4.834352] [    T361] vmwgfx 0000:00:01.0: [drm] *ERROR* vmwgfx seems to be running on an unsupported hypervisor.
+[    4.834353] [    T361] vmwgfx 0000:00:01.0: [drm] *ERROR* This configuration is likely broken.
+[    4.834353] [    T361] vmwgfx 0000:00:01.0: [drm] *ERROR* Please switch to a supported graphics device to avoid problems.
+[    4.834359] [    T361] vmwgfx 0000:00:01.0: [drm] DMA map mode: Caching DMA mappings.
+[    4.834472] [    T361] vmwgfx 0000:00:01.0: [drm] Legacy memory limits: VRAM = 16384 KiB, FIFO = 64 KiB, surface = 524288 KiB
+[    4.834473] [    T361] vmwgfx 0000:00:01.0: [drm] MOB limits: max mob size = 0 KiB, max mob pages = 0
+[    4.834474] [    T361] vmwgfx 0000:00:01.0: [drm] Maximum display memory size is 16384 KiB
+[    4.834476] [    T361] [drm:vmw_probe.cold [vmwgfx]] *ERROR* Hardware has no pitchlock
+[    4.834501] [    T361] vmwgfx 0000:00:01.0: probe with driver vmwgfx failed with error -38
+[    9.950670] [    T165] fbcon: Taking over console
+--- login service
+Jan 02 04:35:33 closure-os systemd[1]: Started Simple Desktop Display Manager.
+Jan 02 04:35:33 closure-os sddm[540]: Initializing...
+Jan 02 04:35:33 closure-os sddm[540]: Starting...
+Jan 02 04:35:33 closure-os sddm[540]: Logind interface found
+--- session log
+
+--- X server log
+
+--- processes
+root     sddm
+CLXRESULT []
+
+CLX4:0:
+]3008;end=d911d48b-92d3-49c8-8d2f-05eaa8fc11e5;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;end=8e55f09a-bfa2-48d7-9260-b0ce9ea0f1ed;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;start=060bc5ae-6f63-4270-a82e-97cb0da1c61a;type=command;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\]3008;end=060bc5ae-6f63-4270-a82e-97cb0da1c61a;exit=success\]3008;start=5ef38c5e-3994-415b-9dde-3e4e2ed6e801;type=shell;machineid=83115d54b7534a188210f3b450c44bed;user=root;hostname=closure-os;bootid=ade5e5c3-0ce4-459b-abb1-a88000d6de14;pid=700;cwd=/root\# ]3008;end=0bd4450925d54d629f0237e5c857ee6c\[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8]3008;end=f7905b04a9984354b2152d4eb0dd0a0a\

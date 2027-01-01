@@ -1,0 +1,423 @@
+
+ISOLINUX 6.04 6.04-pre3-3-g05ac953c*  Copyright (C) 1994-2015 H. Peter Anvin et al
+e%@)0(B[0;37;40m[?25l[2J[11;5H[0;30;44mlqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqk[12;5H[0;30;44mx[0;1;36;44m                     CLOSURE OS // PRTS-CRIMSON                     [0;30;44mx[13;5H[0;30;44mtqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqu[14;5H[0;30;44mx[0;7;37;40m Closure OS Live / Install                                          [0;30;44ma[15;5H[0;30;44mx[0;37;44m Headless server mode                                               [0;30;44ma[16;5H[0;30;44mx[0;37;44m Safe graphics                                                      [0;30;44ma[17;5H[0;30;44mx[0;37;44m LTS kernel                                                         [0;30;44ma[18;5H[0;30;44mx[0;37;44m Boot existing OS                                                   [0;30;44ma[19;5H[0;30;44mx[0;37;44m Run Memtest86+ (RAM test)                                          [0;30;44mx[20;5H[0;30;44mx[0;37;44m Hardware Information (HDT)                                         [0;30;44mx[21;5H[0;30;44mmqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqj[0;31;40m[24;26HPress [Tab] to edit options[0;37;40m[28;1H[0;37;40m[26;1H[K[K[27;1H[K[28;1H[K[29;1H[K[30;1H[?25h[?25h[28;1H[0m[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8]3008;start=ae0a64642a0c4e939a478cc49d7358a0;user=root;hostname=closure-os;machineid=dfa633e4053d484bb709d58ce4c1c9fa;bootid=a187f3bfb7cf45bd816d0afcfc2dcd3d;pid=571;pidfdid=248;comm=(temd-firstboot);servicename=systemd-firstboot.service;invocationid=2d344996ea8641a7babbf4d25ef41253;type=service\[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8]3008;start=1e64ead4e98a4ba780a3ac060cb7e4c2;user=root;hostname=closure-os;machineid=dfa633e4053d484bb709d58ce4c1c9fa;bootid=a187f3bfb7cf45bd816d0afcfc2dcd3d;pid=818;pidfdid=378;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=8b3fabf213ee4768a3a7aba3c4a66c95;type=service\P+q6E616D65\[c
+Closure OS 1.1.0 (PRTS-Crimson) 7.3.11-zen1-2-zen (ttyS0)
+
+closure-os login: root (automatic login)
+
+]3008;start=03b2b3f6d10a4dabaae255c712b1b786;user=root;hostname=closure-os;machineid=dfa633e4053d484bb709d58ce4c1c9fa;bootid=a187f3bfb7cf45bd816d0afcfc2dcd3d;pid=818;pidfdid=378;comm=login;targetuser=root;sessionid=1;type=session\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\[?2004h[root@closure-os ~]# 
+[?2004l]3008;end=a76c709f-1593-4dc5-b005-a08e4a0ab621;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\[?2004h[root@closure-os ~]# echo CLX_""UP
+[?2004l]3008;start=c334ca78-fc16-49bd-b9ab-055a906f1420;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\CLX_UP
+]3008;end=c334ca78-fc16-49bd-b9ab-055a906f1420;exit=success\stty -echo; export TERM=dumb PS1='# '; printf '\nCLX1:%s:\n' $?
+]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\[?2004h[root@closure-os ~]# stty -echo; export TERM=dumb PS1='# '; printf '\nCLX1:%s:\n' $?
+[?2004l]3008;start=e969b21c-79b2-405d-ac83-4479bf90d831;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\
+CLX1:0:
+]3008;end=e969b21c-79b2-405d-ac83-4479bf90d831;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\# ]3008;start=1af5bdcd-5348-4a0b-a9c4-d03dc69fedb7;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\sda
+
+CLX2:0:
+]3008;end=1af5bdcd-5348-4a0b-a9c4-d03dc69fedb7;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\# ]3008;start=13fc08b9-ea00-4fc6-89e8-f3e89a0b926c;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\=== Closure OS 1.1.0 (PRTS-Crimson // Arch Linux Minimal) Installer ===
+Mode        : full-disk
+Target      : /dev/sda
+Firmware    : BIOS
+Hostname    : closure-os
+Username    : closure (admin group: wheel)
+Profile     : desktop
+Time zone   : Asia/Jakarta (hardware clock in UTC)
+[1/6] Partitioning /dev/sda (GPT: 2MiB bios_grub + 512MiB EFI ESP + btrfs CLOSURE_ROOT)...
+mkfs.fat 4.2 (2021-01-31)
+btrfs-progs v7.3
+See https://btrfs.readthedocs.io for more information.
+
+NOTE: default settings have changed in version 6.19 (supported since linux 6.1):
+      - enable block-group-tree (-O bgt)
+
+Label:              CLOSURE_ROOT
+UUID:               e6799517-4331-4edf-98a7-ae47232274b4
+Node size:          16384
+Sector size:        4096	(CPU page size: 4096)
+Filesystem size:    39.50GiB
+Block group profiles:
+  Data:             single            8.00MiB
+  Metadata:         DUP             256.00MiB
+  System:           DUP               8.00MiB
+SSD detected:       no
+Zoned device:       no
+Features:           extref, skinny-metadata, no-holes, free-space-tree, block-group-tree
+Checksum:           crc32c
+Number of devices:  1
+Devices:
+   ID        SIZE  PATH     
+    1    39.50GiB  /dev/sda3
+
+Create subvolume '/mnt/closure-install/@'
+Create subvolume '/mnt/closure-install/@home'
+Create subvolume '/mnt/closure-install/@snapshots'
+Create subvolume '/mnt/closure-install/@log'
+Create subvolume '/mnt/closure-install/@pkg'
+Create subvolume '/mnt/closure-install/@swap'
+[2/6] Copying Arch Linux Minimal Closure OS root filesystem to /dev/sda3...
+Parallel unsquashfs: Using 2 processors
+123573 inodes (110847 blocks) to write
+
+[/                                                         ]   2829/234420   1%[-                                                         ]   3483/234420   1%[\                                                         ]   3662/234420   1%[|                                                         ]   4032/234420   1%[=/                                                        ]   4452/234420   1%[=-                                                        ]   4672/234420   1%[=\                                                        ]   5360/234420   2%[=|                                                        ]   5866/234420   2%[=/                                                        ]   6094/234420   2%[=-                                                        ]   6406/234420   2%[=\                                                        ]   6619/234420   2%[=|                                                        ]   6971/234420   2%[==/                                                       ]   8687/234420   3%[==-                                                       ]  10721/234420   4%[===\                                                      ]  13772/234420   5%[====|                                                     ]  16473/234420   7%[====/                                                     ]  18872/234420   8%[====-                                                     ]  20395/234420   8%[=====\                                                    ]  23200/234420   9%[======|                                                   ]  25377/234420  10%[======/                                                   ]  27938/234420  11%[=======-                                                  ]  31540/234420  13%[========\                                                 ]  34725/234420  14%[=========|                                                ]  37937/234420  16%[=========/                                                ]  40310/234420  17%[==========-                                               ]  41700/234420  17%[==========\                                               ]  42242/234420  18%[==========|                                               ]  42521/234420  18%[==========/                                               ]  42553/234420  18%[==========-                                               ]  42586/234420  18%[==========\                                               ]  42640/234420  18%[==========|                                               ]  43010/234420  18%[==========/                                               ]  43038/234420  18%[==========-                                               ]  43088/234420  18%[==========\                                               ]  43134/234420  18%[==========|                                               ]  43178/234420  18%[==========/                                               ]  43209/234420  18%[==========-                                               ]  43259/234420  18%[==========\                                               ]  43317/234420  18%[==========|                                               ]  44961/234420  19%[==========|                                               ]  44961/234420  19%[==========|                                               ]  44961/234420  19%[==========|                                               ]  44961/234420  19%[===========/                                              ]  45359/234420  19%[===========-                                              ]  49044/234420  20%[============\                                             ]  49893/234420  21%[============|                                             ]  52518/234420  22%[============/                                             ]  53185/234420  22%[============-                                             ]  53215/234420  22%[============\                                             ]  53249/234420  22%[============|                                             ]  53283/234420  22%[============/                                             ]  53353/234420  22%[=============-                                            ]  53493/234420  22%[=============\                                            ]  55198/234420  23%[=============|                                            ]  56704/234420  24%[==============/                                           ]  60008/234420  25%[===============-                                          ]  63479/234420  27%[================\                                         ]  67064/234420  28%[=================|                                        ]  70259/234420  29%[=================/                                        ]  73034/234420  31%[==================-                                       ]  75060/234420  32%[==================\                                       ]  76123/234420  32%[==================|                                       ]  76162/234420  32%[==================/                                       ]  76248/234420  32%[==================-                                       ]  76678/234420  32%[==================\                                       ]  77891/234420  33%[===================|                                      ]  78345/234420  33%[===================/                                      ]  78370/234420  33%[===================-                                      ]  78415/234420  33%[===================\                                      ]  78573/234420  33%[===================|                                      ]  78697/234420  33%[===================/                                      ]  78857/234420  33%[===================-                                      ]  78883/234420  33%[===================\                                      ]  78896/234420  33%[===================|                                      ]  78922/234420  33%[===================/                                      ]  78992/234420  33%[===================-                                      ]  79122/234420  33%[===================\                                      ]  79139/234420  33%[===================|                                      ]  79157/234420  33%[===================/                                      ]  79287/234420  33%[===================-                                      ]  79531/234420  33%[===================\                                      ]  79554/234420  33%[===================|                                      ]  79588/234420  33%[===================/                                      ]  79656/234420  33%[===================-                                      ]  79756/234420  34%[===================\                                      ]  79782/234420  34%[===================|                                      ]  79808/234420  34%[===================/                                      ]  79848/234420  34%[===================-                                      ]  79864/234420  34%[===================|                                      ]  79882/234420  34%[===================/                                      ]  79915/234420  34%[===================-                                      ]  79949/234420  34%[===================\                                      ]  79987/234420  34%[===================|                                      ]  80046/234420  34%[===================/                                      ]  80115/234420  34%[===================-                                      ]  80805/234420  34%[===================\                                      ]  81009/234420  34%[===================|                                      ]  81057/234420  34%[===================/                                      ]  81087/234420  34%[===================-                                      ]  81134/234420  34%[===================\                                      ]  81178/234420  34%[===================|                                      ]  81228/234420  34%[===================/                                      ]  81279/234420  34%[===================-                                      ]  81375/234420  34%[====================\                                     ]  82520/234420  35%[====================|                                     ]  82782/234420  35%[====================|                                     ]  82961/234420  35%[====================|                                     ]  82961/234420  35%[====================|                                     ]  82961/234420  35%[====================-                                     ]  85453/234420  36%[====================\                                     ]  86237/234420  36%[=====================|                                    ]  87698/234420  37%[=====================/                                    ]  87913/234420  37%[=====================-                                    ]  89062/234420  37%[=====================\                                    ]  89965/234420  38%[======================|                                   ]  91165/234420  38%[======================/                                   ]  91724/234420  39%[======================-                                   ]  92020/234420  39%[======================\                                   ]  92784/234420  39%[======================|                                   ]  93941/234420  40%[======================/                                   ]  94268/234420  40%[=======================-                                  ]  96139/234420  41%[=======================\                                  ]  96570/234420  41%[=======================|                                  ]  96684/234420  41%[=======================/                                  ]  96915/234420  41%[=======================-                                  ]  97256/234420  41%[=======================\                                  ]  97331/234420  41%[=======================|                                  ]  97387/234420  41%[=======================/                                  ]  97441/234420  41%[=======================-                                  ]  97524/234420  41%[=======================\                                  ]  97746/234420  41%[=======================|                                  ]  97906/234420  41%[=======================/                                  ]  98108/234420  41%[=======================-                                  ]  98275/234420  41%[=======================\                                  ]  98699/234420  42%[========================|                                 ]  98743/234420  42%[========================/                                 ]  98849/234420  42%[========================-                                 ]  99077/234420  42%[========================\                                 ]  99499/234420  42%[========================|                                 ]  99668/234420  42%[========================/                                 ]  99785/234420  42%[========================-                                 ]  99905/234420  42%[========================\                                 ]  99943/234420  42%[========================|                                 ] 100068/234420  42%[========================/                                 ] 100220/234420  42%[========================-                                 ] 100426/234420  42%[========================\                                 ] 100449/234420  42%[========================|                                 ] 100535/234420  42%[========================/                                 ] 100585/234420  42%[========================-                                 ] 100799/234420  42%[========================\                                 ] 100976/234420  43%[========================|                                 ] 101097/234420  43%[========================/                                 ] 101188/234420  43%[========================-                                 ] 101291/234420  43%[========================\                                 ] 101338/234420  43%[========================|                                 ] 101537/234420  43%[========================/                                 ] 101611/234420  43%[========================-                                 ] 101701/234420  43%[========================\                                 ] 101856/234420  43%[=========================|                                ] 103101/234420  43%[=========================|                                ] 103200/234420  44%[=========================/                                ] 104220/234420  44%[=========================/                                ] 104220/234420  44%[=========================/                                ] 104220/234420  44%[=========================/                                ] 104220/234420  44%[=========================-                                ] 104852/234420  44%[=========================-                                ] 105054/234420  44%[=========================\                                ] 106234/234420  45%[==========================/                               ] 107109/234420  45%[==========================-                               ] 107768/234420  45%[==========================\                               ] 109318/234420  46%[==========================\                               ] 109318/234420  46%[===========================/                              ] 111470/234420  47%[===========================/                              ] 111470/234420  47%[===========================\                              ] 112683/234420  48%[===========================|                              ] 112862/234420  48%[===========================|                              ] 113632/234420  48%[===========================/                              ] 114149/234420  48%[============================-                             ] 115742/234420  49%[============================-                             ] 116664/234420  49%[============================\                             ] 117472/234420  50%[============================\                             ] 118069/234420  50%[=============================/                            ] 120038/234420  51%[=============================/                            ] 120038/234420  51%[=============================\                            ] 122355/234420  52%[=============================\                            ] 122517/234420  52%[=============================\                            ] 122517/234420  52%[==============================|                           ] 123410/234420  52%[==============================|                           ] 123861/234420  52%[==============================|                           ] 123861/234420  52%[==============================-                           ] 124928/234420  53%[==============================\                           ] 125995/234420  53%[==============================\                           ] 125995/234420  53%[==============================|                           ] 126620/234420  54%[===============================/                          ] 127549/234420  54%[===============================/                          ] 127549/234420  54%[===============================/                          ] 127549/234420  54%[===============================\                          ] 128395/234420  54%[===============================|                          ] 128847/234420  54%[===============================/                          ] 130567/234420  55%[================================-                         ] 132790/234420  56%[================================\                         ] 134150/234420  57%[================================|                         ] 135586/234420  57%[=================================/                        ] 137024/234420  58%[=================================-                        ] 138971/234420  59%[=================================\                        ] 139711/234420  59%[==================================|                       ] 140053/234420  59%[==================================/                       ] 141862/234420  60%[===================================-                      ] 144985/234420  61%[===================================\                      ] 145767/234420  62%[===================================|                      ] 147301/234420  62%[====================================/                     ] 148192/234420  63%[====================================-                     ] 148895/234420  63%[====================================\                     ] 149096/234420  63%[====================================|                     ] 149295/234420  63%[====================================/                     ] 149482/234420  63%[====================================-                     ] 150102/234420  64%[====================================\                     ] 150251/234420  64%[====================================|                     ] 150541/234420  64%[====================================/                     ] 150847/234420  64%[====================================-                     ] 151455/234420  64%[====================================\                     ] 151908/234420  64%[====================================|                     ] 151971/234420  64%[=====================================/                    ] 152226/234420  64%[=====================================-                    ] 152554/234420  65%[=====================================\                    ] 152919/234420  65%[=====================================|                    ] 153026/234420  65%[=====================================/                    ] 153232/234420  65%[=====================================-                    ] 153497/234420  65%[=====================================\                    ] 153754/234420  65%[=====================================|                    ] 154261/234420  65%[=====================================/                    ] 154551/234420  65%[=====================================-                    ] 154571/234420  65%[=====================================\                    ] 154615/234420  65%[=====================================|                    ] 154641/234420  65%[=====================================/                    ] 154839/234420  66%[=====================================-                    ] 154898/234420  66%[=====================================\                    ] 154962/234420  66%[=====================================|                    ] 155381/234420  66%[=====================================/                    ] 155458/234420  66%[=====================================-                    ] 155509/234420  66%[=====================================\                    ] 155548/234420  66%[=====================================|                    ] 155576/234420  66%[=====================================/                    ] 155744/234420  66%[=====================================-                    ] 155831/234420  66%[=====================================\                    ] 155941/234420  66%[======================================|                   ] 157208/234420  67%[======================================/                   ] 158591/234420  67%[======================================-                   ] 159742/234420  68%[=======================================\                  ] 160704/234420  68%[=======================================|                  ] 160924/234420  68%[=======================================/                  ] 161286/234420  68%[=======================================-                  ] 161672/234420  68%[=======================================\                  ] 161981/234420  69%[=======================================|                  ] 163257/234420  69%[=======================================/                  ] 163565/234420  69%[========================================-                 ] 167915/234420  71%[=========================================\                ] 169541/234420  72%[=========================================|                ] 171323/234420  73%[==========================================/               ] 173801/234420  74%[==========================================-               ] 175641/234420  74%[===========================================\              ] 177355/234420  75%[===========================================|              ] 178526/234420  76%[============================================/             ] 181450/234420  77%[============================================-             ] 184819/234420  78%[=========================================================/] 234420/234420 100%
+
+created 107418 files
+created 12712 directories
+created 14315 symlinks
+created 0 devices
+created 0 fifos
+created 0 sockets
+created 1840 hardlinks
+[3/6] Creating 6GB backup swapfile (priority 10, secondary to zram priority 100)...
+create swapfile /mnt/closure-install/swap/swapfile size 6.00GiB (6442450944) page size 4096
+[4/6] Writing /etc/fstab, hostname, user account, & initial profile...
+[5/6] Configuring Arch chroot (locale, user, SSH, mkinitcpio, boot menu)...
+Generating locales...
+  en_US.UTF-8... done
+Generation complete.
+gpg: /etc/pacman.d/gnupg/trustdb.gpg: trustdb created
+gpg: no ultimately trusted keys found
+gpg: WARNING: unsafe permissions on homedir '/root/.gnupg'
+gpg: starting migration from earlier GnuPG versions
+gpg: porting secret keys from '/etc/pacman.d/gnupg/secring.gpg' to gpg-agent
+gpg: migration succeeded
+[1m[32m==>[0m[1m Generating pacman master key. This may take some time.[0m
+gpg: Generating pacman keyring master key...
+gpg: directory '/etc/pacman.d/gnupg/openpgp-revocs.d' created
+gpg: revocation certificate stored as '/etc/pacman.d/gnupg/openpgp-revocs.d/61AD8FFA376ADA3D97CA08A1CF95030DC25F6AB3.rev'
+gpg: Done
+[1m[32m==>[0m[1m Updating trust database...[0m
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+[1m[32m==>[0m[1m Appending keys from archlinux.gpg...[0m
+[1m[32m==>[0m[1m Locally signing trusted keys in keyring...[0m
+[1m[34m  ->[0m[1m Locally signed 5 keys.[0m
+[1m[32m==>[0m[1m Importing owner trust values...[0m
+gpg: setting ownertrust to 4
+gpg: setting ownertrust to 4
+gpg: setting ownertrust to 4
+gpg: inserting ownertrust of 4
+gpg: setting ownertrust to 4
+[1m[32m==>[0m[1m Disabling revoked keys in keyring...[0m
+[1m[34m  ->[0m[1m Disabled 38 keys.[0m
+[1m[32m==>[0m[1m Updating trust database...[0m
+gpg: Note: third-party key signatures using the SHA1 algorithm are rejected
+gpg: (use option "--allow-weak-key-signatures" to override)
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   5  trust: 0-, 0q, 0n, 0m, 0f, 1u
+gpg: depth: 1  valid:   5  signed:  88  trust: 0-, 0q, 0n, 5m, 0f, 0u
+gpg: depth: 2  valid:  78  signed:  18  trust: 78-, 0q, 0n, 0m, 0f, 0u
+gpg: next trustdb check due at 2027-02-02
+Created symlink '/etc/systemd/system/timers.target.wants/snapper-cleanup.timer' → '/usr/lib/systemd/system/snapper-cleanup.timer'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/grub-btrfsd.service' → '/usr/lib/systemd/system/grub-btrfsd.service'.
+[1;33mwarning: [0mdatabase file for 'core' does not exist (use '-Sy' to download)
+[?25l[1;33mwarning: [0mdatabase file for 'extra' does not exist (use '-Sy' to download)
+[1;33mwarning: [0mdatabase file for 'multilib' does not exist (use '-Sy' to download)
+loading packages...
+resolving dependencies...
+looking for conflicting packages...
+
+[0;1mPackages (4)[0m closure-os-core[38;5;243m-1:1.1.0-202701012100[0m
+             closure-os-mirrorlist[38;5;243m-1:1.1.0-202701012100[0m
+             closure-os-shell[38;5;243m-1:1.1.0-202701012100[0m
+             closure-os-themes[38;5;243m-1:1.1.0-202701012100[0m
+
+[0;1mTotal Installed Size:[0m  20.72 MiB
+
+[1;34m::[0;1m Proceed with installation? [Y/n] [0m
+(0/4) checking keys in keyring                     [----------------------]   0%(1/4) checking keys in keyring                     [#####-----------------]  25%(2/4) checking keys in keyring                     [###########-----------]  50%(3/4) checking keys in keyring                     [################------]  75%(4/4) checking keys in keyring                     [######################] 100%
+(0/4) checking package integrity                   [----------------------]   0%(1/4) checking package integrity                   [----------------------]   0%(2/4) checking package integrity                   [----------------------]   0%(3/4) checking package integrity                   [----------------------]   0%(4/4) checking package integrity                   [######################] 100%
+(0/4) loading package files                        [----------------------]   0%(1/4) loading package files                        [----------------------]   0%(2/4) loading package files                        [----------------------]   0%(3/4) loading package files                        [----------------------]   0%(4/4) loading package files                        [######################] 100%
+(0/4) checking for file conflicts                  [----------------------]   0%(1/4) checking for file conflicts                  [#####-----------------]  25%(2/4) checking for file conflicts                  [###########-----------]  50%(3/4) checking for file conflicts                  [################------]  75%(4/4) checking for file conflicts                  [######################] 100%
+(0/4) checking available disk space                [----------------------]   0%(1/4) checking available disk space                [#####-----------------]  25%(2/4) checking available disk space                [###########-----------]  50%(3/4) checking available disk space                [################------]  75%(4/4) checking available disk space                [######################] 100%
+[1;34m::[0;1m Running pre-transaction hooks...
+[0m(1/1) Performing snapper pre snapshots for the following configurations...
+==> root: 1
+[1;34m::[0;1m Processing package changes...
+[0m(1/4) installing closure-os-core                   [----------------------]   0%(1/4) installing closure-os-core                   [######################] 100%
+(2/4) installing closure-os-mirrorlist             [----------------------]   0%(2/4) installing closure-os-mirrorlist             [######################] 100%
+(3/4) installing closure-os-shell                  [----------------------]   0%(3/4) installing closure-os-shell                  [######################] 100%
+(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [----------------------]   0%(4/4) installing closure-os-themes                 [######################] 100%
+[1;34m::[0;1m Running post-transaction hooks...
+[0m(1/9) Updating the MIME type database...
+(2/9) Arming ConditionNeedsUpdate...
+(3/9) Loading new kernel modules...
+Running in chroot, ignoring command 'restart'
+(4/9) Updating linux initcpios...
+==> Building image from preset: /etc/mkinitcpio.d/linux-lts.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-lts -g /boot/initramfs-linux-lts.img
+==> Starting build: '6.18.71-2-lts'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-lts.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-lts.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-lts -g /boot/initramfs-linux-lts-fallback.img -S autodetect
+==> Starting build: '6.18.71-2-lts'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-lts-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-zen.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-zen -g /boot/initramfs-linux-zen.img
+==> Starting build: '7.3.11-zen1-2-zen'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-zen.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-zen.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-zen -g /boot/initramfs-linux-zen-fallback.img -S autodetect
+==> Starting build: '7.3.11-zen1-2-zen'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-zen-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+(5/9) Updating the Closure OS boot menu...
+(6/9) Compiling GSettings XML schema files...
+(7/9) Updating icon theme caches...
+(8/9) Updating the desktop file MIME type cache...
+(9/9) Performing snapper post snapshots for the following configurations...
+==> root: 2
+[?25h==> Building image from preset: /etc/mkinitcpio.d/linux-lts.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-lts -g /boot/initramfs-linux-lts.img
+==> Starting build: '6.18.71-2-lts'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-lts.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-lts.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-lts -g /boot/initramfs-linux-lts-fallback.img -S autodetect
+==> Starting build: '6.18.71-2-lts'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-lts-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-zen.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-zen -g /boot/initramfs-linux-zen.img
+==> Starting build: '7.3.11-zen1-2-zen'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-zen.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux-zen.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux-zen -g /boot/initramfs-linux-zen-fallback.img -S autodetect
+==> Starting build: '7.3.11-zen1-2-zen'
+  -> Running build hook: [base]
+  -> Running build hook: [udev]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [keymap]
+  -> Running build hook: [consolefont]
+==> WARNING: consolefont: no font found in configuration
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [closure-usbcompat]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [grub-btrfs-overlayfs]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-zen-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+Installing for x86_64-efi platform.
+Installation finished. No error reported.
+Installing for i386-efi platform.
+Installation finished. No error reported.
+Installing for i386-pc platform.
+Installation finished. No error reported.
+Generating grub configuration file ...
+Warning: os-prober will not be executed to detect other bootable partitions.
+Systems on them will not be added to the GRUB boot configuration.
+Check GRUB_DISABLE_OS_PROBER documentation entry.
+Detecting snapshots ...
+Found snapshot: 2027-01-02 04:24:49 | @snapshots/2/snapshot | post | closure-os-core closure-os-mirrorlist closure-os-shell closure-os-themes |
+Found snapshot: 2027-01-02 04:23:25 | @snapshots/1/snapshot | pre  | pacman -U --noconfirm --overwrite * /usr/share/closure-os/repo/closure-o |
+Found 2 snapshot(s)
+
+WARNING: 'grub-mkconfig' needs to run at least once to generate the snapshots (sub)menu entry in grub the main menu. After that this script can run alone to generate the snapshot entries.
+
+Unmount /tmp/grub-btrfs.opak0ySEds .. Success
+done
+closure-boot-apply: boot menu updated
+[verify] Reading back what was written to /dev/sda...
+Starting scrub on devid 1
+scrub done for e6799517-4331-4edf-98a7-ae47232274b4
+Scrub started:    Sat Jan  2 04:27:32 2027
+Status:           finished
+Duration:         0:00:15
+Total to scrub:   10.45GiB
+Rate:             713.09MiB/s
+Error summary:    no errors found
+[6/6] Closure OS Arch Linux Minimal installation complete! Remove USB media and reboot.
+
+CLX3:0:
+]3008;end=13fc08b9-ea00-4fc6-89e8-f3e89a0b926c;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\# ]3008;start=ea814ab9-072a-4fa6-b7bd-936672aed1b7;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\
+CLX4:0:
+]3008;end=ea814ab9-072a-4fa6-b7bd-936672aed1b7;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\# ]3008;end=b02cf310-c37a-4155-b339-eee0fba9dadc;exit=success\]3008;start=916092e7-fc1d-4830-a15c-b6038e95b149;type=shell;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\# ]3008;start=ff33ce03-4670-41d6-9e21-45d625dd516c;type=command;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root\]3008;end=ff33ce03-4670-41d6-9e21-45d625dd516c;exit=success\]3008;end=03b2b3f6d10a4dabaae255c712b1b786\[!p]104\[0m[?7h[1G[0J[18t7[32766;32766H[6n8]3008;end=1e64ead4e98a4ba780a3ac060cb7e4c2\[  553.968077][    T1] reboot: Power down

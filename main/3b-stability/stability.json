@@ -1,0 +1,1430 @@
+[
+  {
+    "scenario": "install",
+    "name": "USB SSD visible to the live system",
+    "ok": true,
+    "gating": true,
+    "detail": "# sda\n\n"
+  },
+  {
+    "scenario": "install",
+    "name": "installer finishes (started from a BIOS session)",
+    "ok": true,
+    "gating": true,
+    "detail": "u entry in grub the main menu. After that this script can run alone to generate the snapshot entries.\n\nUnmount /tmp/grub-btrfs.opak0ySEds .. Success\ndone\nclosure-boot-apply: boot menu updated\n[verify] Reading back what was written to /dev/sda...\nStarting scrub on devid 1\nscrub done for e6799517-4331-4edf-98a7-ae47232274b4\nScrub started:    Sat Jan  2 04:27:32 2027\nStatus:           finished\nDuration:         0:00:15\nTotal to scrub:   10.45GiB\nRate:             713.09MiB/s\nError summary:    no errors found\n[6/6] Closure OS Arch Linux Minimal installation complete! Remove USB media and reboot.\n\n"
+  },
+  {
+    "scenario": "install",
+    "name": "test console added to the installed disk",
+    "ok": true,
+    "gating": true,
+    "detail": "l;machineid=dfa633e4053d484bb709d58ce4c1c9fa;user=root;hostname=closure-os;bootid=a187f3bf-b7cf-45bd-816d-0afcfc2dcd3d;pid=1140;cwd=/root# \n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "boots from the installed disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "systemd finished booting",
+    "ok": true,
+    "gating": true,
+    "detail": "running"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "no failed units",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "display manager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "NetworkManager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "network card detected",
+    "ok": true,
+    "gating": true,
+    "detail": "enp0s3:ethernet:connected"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "Cardinal daemon answers",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "GPU probe runs",
+    "ok": true,
+    "gating": true,
+    "detail": "[{'card': 'card1', 'vendor': 'virtio', 'device': '0x1050', 'driver': 'virtio-pci'}] -> wined3d: no hardware Vulkan device; using OpenGL"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "no firmware load failures",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "AMD Radeon firmware installed",
+    "ok": true,
+    "gating": true,
+    "detail": "743 247"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "Vulkan driver present: radeon",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "Vulkan driver present: intel",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "Vulkan driver present: nouveau",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "Vulkan driver present: lvp",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "fallback UEFI loader on disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "live-session passwordless sudo removed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "root is btrfs with rollback snapshots",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "pacman keyring can verify packages",
+    "ok": true,
+    "gating": true,
+    "detail": "183"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "only NetworkManager configures the network",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "boot does not wait for a network time server",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "closing the lid suspends",
+    "ok": true,
+    "gating": true,
+    "detail": "\n[Login]\n"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "labwc session running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "shell running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "wallpaper process running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "shell still running after 20 s",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "1053 MB"
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "shell restarts after being killed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-usb",
+    "name": "clean shutdown",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "boots from the installed disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "systemd finished booting",
+    "ok": true,
+    "gating": true,
+    "detail": "running"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "no failed units",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "display manager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "NetworkManager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "network card detected",
+    "ok": true,
+    "gating": true,
+    "detail": "enp0s3:ethernet:connected"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "Cardinal daemon answers",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "GPU probe runs",
+    "ok": true,
+    "gating": true,
+    "detail": "[{'card': 'card0', 'vendor': 'QEMU', 'device': '0x1111', 'driver': 'bochs-drm'}] -> wined3d: no hardware Vulkan device; using OpenGL"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "no firmware load failures",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "AMD Radeon firmware installed",
+    "ok": true,
+    "gating": true,
+    "detail": "743 247"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "Vulkan driver present: radeon",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "Vulkan driver present: intel",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "Vulkan driver present: nouveau",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "Vulkan driver present: lvp",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "fallback UEFI loader on disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "live-session passwordless sudo removed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "root is btrfs with rollback snapshots",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "pacman keyring can verify packages",
+    "ok": true,
+    "gating": true,
+    "detail": "183"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "only NetworkManager configures the network",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "boot does not wait for a network time server",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "closing the lid suspends",
+    "ok": true,
+    "gating": true,
+    "detail": "\n[Login]\n"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "labwc session running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "shell running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "wallpaper process running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "shell still running after 20 s",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "914 MB"
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "shell restarts after being killed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-usb-lowram",
+    "name": "clean shutdown",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "boots from the installed disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "systemd finished booting",
+    "ok": true,
+    "gating": true,
+    "detail": "running"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "no failed units",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "display manager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "NetworkManager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "network card detected",
+    "ok": true,
+    "gating": true,
+    "detail": "enp0s3:ethernet:connected"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "Cardinal daemon answers",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "GPU probe runs",
+    "ok": true,
+    "gating": true,
+    "detail": "[{'card': 'card1', 'vendor': 'QXL', 'device': '0x0100', 'driver': 'qxl'}] -> wined3d: no hardware Vulkan device; using OpenGL"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "no firmware load failures",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "AMD Radeon firmware installed",
+    "ok": true,
+    "gating": true,
+    "detail": "743 247"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "Vulkan driver present: radeon",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "Vulkan driver present: intel",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "Vulkan driver present: nouveau",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "Vulkan driver present: lvp",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "fallback UEFI loader on disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "live-session passwordless sudo removed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "root is btrfs with rollback snapshots",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "pacman keyring can verify packages",
+    "ok": true,
+    "gating": true,
+    "detail": "183"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "only NetworkManager configures the network",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "boot does not wait for a network time server",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "closing the lid suspends",
+    "ok": true,
+    "gating": true,
+    "detail": "\n[Login]\n"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "labwc session running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "shell running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "wallpaper process running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "shell still running after 20 s",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "1061 MB"
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "shell restarts after being killed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "uefi-sata",
+    "name": "clean shutdown",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "boots from the installed disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "systemd finished booting",
+    "ok": true,
+    "gating": true,
+    "detail": "running"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "no failed units",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "display manager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "NetworkManager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "network card detected",
+    "ok": true,
+    "gating": true,
+    "detail": "enp0s3:ethernet:connected"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "Cardinal daemon answers",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "GPU probe runs",
+    "ok": true,
+    "gating": true,
+    "detail": "[] -> wined3d: no hardware Vulkan device; using OpenGL"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "no firmware load failures",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "AMD Radeon firmware installed",
+    "ok": true,
+    "gating": true,
+    "detail": "743 247"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "Vulkan driver present: radeon",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "Vulkan driver present: intel",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "Vulkan driver present: nouveau",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "Vulkan driver present: lvp",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "fallback UEFI loader on disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "live-session passwordless sudo removed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "root is btrfs with rollback snapshots",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "pacman keyring can verify packages",
+    "ok": true,
+    "gating": true,
+    "detail": "183"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "only NetworkManager configures the network",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "boot does not wait for a network time server",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "closing the lid suspends",
+    "ok": true,
+    "gating": true,
+    "detail": "\n[Login]\n"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "labwc session running",
+    "ok": false,
+    "gating": false,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "shell running",
+    "ok": false,
+    "gating": false,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "wallpaper process running",
+    "ok": false,
+    "gating": false,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "shell still running after 20 s",
+    "ok": false,
+    "gating": false,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "450 MB"
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "shell restarts after being killed",
+    "ok": false,
+    "gating": false,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "bios-nvme-oldcpu",
+    "name": "clean shutdown",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "recovery boot entry works",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# BOOT_IMAGE=/@/boot/vmlinuz-linux-zen root=UUID=e6799517-4331-4edf-98a7-ae47232274b4 rw rootflags=subvol=@ rootdelay=30 nomodeset nosplash plymouth.enable=0 systemd.show_status=1 loglevel=6\n\n"
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "labwc session running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "shell running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "wallpaper process running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "shell still running after 20 s",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "976 MB"
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "shell restarts after being killed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "safe-graphics",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "recovery boot entry works",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# BOOT_IMAGE=/@/boot/vmlinuz-linux-lts root=UUID=e6799517-4331-4edf-98a7-ae47232274b4 rw rootflags=subvol=@ rootdelay=30 radeon.si_support=0 radeon.cik_support=0 amdgpu.si_support=1 amdgpu.cik_support=1 quiet splash plymouth.ignore-serial-consoles systemd.unified_cgroup_hierarchy=1 psi=1\n\n"
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "labwc session running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "shell running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "wallpaper process running",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "shell still running after 20 s",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "idle desktop RAM below 1800 MB",
+    "ok": true,
+    "gating": true,
+    "detail": "1026 MB"
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "shell restarts after being killed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "old-radeon-lts",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "powercut",
+    "name": "cut #1: boots again and synced data intact",
+    "ok": true,
+    "gating": true,
+    "detail": "# sealed\n\n"
+  },
+  {
+    "scenario": "powercut",
+    "name": "cut #2: boots again and synced data intact",
+    "ok": true,
+    "gating": true,
+    "detail": "008;end=7f59eb41-bb0c-4c68-8361-9d7df695484e;exit=success# sealed\n\n"
+  },
+  {
+    "scenario": "powercut",
+    "name": "cut #3: boots again and synced data intact",
+    "ok": true,
+    "gating": true,
+    "detail": "]3008;end=ba9ae1e2-d40e-4f9a-9684-cf6c99c1a28b;exit=success# sealed\n\n"
+  },
+  {
+    "scenario": "powercut",
+    "name": "btrfs scrub finds no errors",
+    "ok": true,
+    "gating": true,
+    "detail": "Starting scrub on devid 1\nscrub done for e6799517-4331-4edf-98a7-ae47232274b4\nScrub started:    Sat Jan  2 04:47:40 2027\nStatus:           finished\nDuration:         0:00:06\nTotal to scrub:   3.65GiB\nRate:             623.74MiB/s\nError summary:    no errors found\n"
+  },
+  {
+    "scenario": "powercut",
+    "name": "btrfs device error counters are zero",
+    "ok": true,
+    "gating": true,
+    "detail": "[/dev/sda3].write_io_errs    0\n[/dev/sda3].read_io_errs     0\n[/dev/sda3].flush_io_errs    0\n[/dev/sda3].corruption_errs  0\n[/dev/sda3].generation_errs  0\n"
+  },
+  {
+    "scenario": "powercut",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "rollback command succeeds after a broken update",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# Snapshot 3 (2027-01-01 21:48:28) restored. Restart the computer to finish.\n\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "reboot brings the removed program back",
+    "ok": true,
+    "gating": true,
+    "detail": ";end=7ed0cb3f-7495-43b0-9adc-07d572745209;exit=success# restored\n\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "systemd finished booting",
+    "ok": true,
+    "gating": true,
+    "detail": "running"
+  },
+  {
+    "scenario": "rollback",
+    "name": "no failed units",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "display manager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "NetworkManager active",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "network card detected",
+    "ok": true,
+    "gating": true,
+    "detail": "enp0s3:ethernet:connected"
+  },
+  {
+    "scenario": "rollback",
+    "name": "Cardinal daemon answers",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "GPU probe runs",
+    "ok": true,
+    "gating": true,
+    "detail": "[{'card': 'card0', 'vendor': 'QEMU', 'device': '0x1111', 'driver': 'bochs-drm'}] -> wined3d: no hardware Vulkan device; using OpenGL"
+  },
+  {
+    "scenario": "rollback",
+    "name": "no firmware load failures",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "AMD Radeon firmware installed",
+    "ok": true,
+    "gating": true,
+    "detail": "743 247"
+  },
+  {
+    "scenario": "rollback",
+    "name": "Vulkan driver present: radeon",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "Vulkan driver present: intel",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "Vulkan driver present: nouveau",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "Vulkan driver present: lvp",
+    "ok": true,
+    "gating": true,
+    "detail": "intel_hasvk_icd.json\nintel_icd.json\nlvp_icd.json\nnouveau_icd.json\nradeon_icd.json\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "fallback UEFI loader on disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "live-session passwordless sudo removed",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "root is btrfs with rollback snapshots",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "pacman keyring can verify packages",
+    "ok": true,
+    "gating": true,
+    "detail": "183"
+  },
+  {
+    "scenario": "rollback",
+    "name": "only NetworkManager configures the network",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "boot does not wait for a network time server",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "rollback",
+    "name": "closing the lid suspends",
+    "ok": true,
+    "gating": true,
+    "detail": "\n[Login]\n"
+  },
+  {
+    "scenario": "rollback",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "serial console attached for the shutdown trace",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# BOOT_IMAGE=/@/boot/vmlinuz-linux-zen root=UUID=e6799517-4331-4edf-98a7-ae47232274b4 rw rootflags=subvol=@ rootdelay=30 quiet splash plymouth.ignore-serial-consoles systemd.unified_cgroup_hierarchy=1 psi=1 console=ttyS0,115200 console=tty0\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "2000 parallel requests, no deadlock",
+    "ok": true,
+    "gating": true,
+    "detail": "0.6s"
+  },
+  {
+    "scenario": "faults",
+    "name": "2000 parallel requests, no errors",
+    "ok": true,
+    "gating": true,
+    "detail": "0 errors: []"
+  },
+  {
+    "scenario": "faults",
+    "name": "Cardinal alive afterwards",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "stress-ng 600s completes",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "Cardinal alive after load",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "display manager alive after load",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "memory exhaustion returns control",
+    "ok": true,
+    "gating": true,
+    "detail": "0"
+  },
+  {
+    "scenario": "faults",
+    "name": "Cardinal alive after out-of-memory",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "display manager alive after out-of-memory",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "filesystem is full",
+    "ok": true,
+    "gating": true,
+    "detail": "0 MiB still free"
+  },
+  {
+    "scenario": "faults",
+    "name": "Cardinal answers on a full disk",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "space recovered",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "writes work again",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "daemon survives 90199 malformed requests",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "random invalid syscalls do not harm the system",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "network flood completes",
+    "ok": true,
+    "gating": true,
+    "detail": "\b.\b \b.\b \b.\b \b.\b \b\n--- 10.0.2.2 ping statistics ---\n321522 packets transmitted, 321522 received, 0% packet loss, time 30000ms\nrtt min/avg/max/mdev = 0.026/0.061/3.341/0.017 ms, ipg/ewma 0.093/0.053 ms\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "NetworkManager alive after flood",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "kernel has no panic/oops/lockup",
+    "ok": true,
+    "gating": true,
+    "detail": ""
+  },
+  {
+    "scenario": "faults",
+    "name": "bad sector is reported as an I/O error, not a hang",
+    "ok": true,
+    "gating": true,
+    "detail": "# dd: error reading '/dev/disk/by-id/virtio-BADDISK': Input/output error\n0+0 records in\n0+0 records out\n0 bytes copied, 0.0015932 s, 0.0 kB/s\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick detected when plugged (#1)",
+    "ok": true,
+    "gating": true,
+    "detail": "3008;end=eb6dc089-ba51-4340-b7ea-5a1c5c3248db;exit=success# /dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_CLOSUREHOT-0:0\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick yanked while writing (#1)",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# active\nalive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick detected when plugged (#2)",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# /dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_CLOSUREHOT-0:0\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick yanked while writing (#2)",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# active\nalive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick detected when plugged (#3)",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# /dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_CLOSUREHOT-0:0\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "USB stick yanked while writing (#3)",
+    "ok": true,
+    "gating": true,
+    "detail": "\n# active\nalive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "suspend and resume #1",
+    "ok": true,
+    "gating": true,
+    "detail": "wake: wakeup from \"mem\" using /dev/rtc0 at Fri Jan  1 22:05:14 2027\nwake-rc=0 slept=9 pm=lost\n[1]+  Done                       ( sleep 2; a=$(cat /sys/class/rtc/rtc0/since_epoch); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; b=$(cat /sys/class/rtc/rtc0/since_epoch); [ \"$(od -An -tx1 -j64 -N8 /sys/bus/pci/devices/0000:00:1f.0/config)\" = \"$(od -An -tx1 /run/closure-pm-registers)\" ] && pm=kept || pm=lost; dd if=/run/closure-pm-registers of=/sys/bus/pci/devices/0000:00:1f.0/config bs=1 seek=64 count=8 conv=notrunc 2> /dev/null; echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log )\nactive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "suspend and resume #2",
+    "ok": true,
+    "gating": true,
+    "detail": "wake: wakeup from \"mem\" using /dev/rtc0 at Fri Jan  1 22:05:44 2027\nwake-rc=0 slept=9 pm=lost\n[1]+  Done                       ( sleep 2; a=$(cat /sys/class/rtc/rtc0/since_epoch); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; b=$(cat /sys/class/rtc/rtc0/since_epoch); [ \"$(od -An -tx1 -j64 -N8 /sys/bus/pci/devices/0000:00:1f.0/config)\" = \"$(od -An -tx1 /run/closure-pm-registers)\" ] && pm=kept || pm=lost; dd if=/run/closure-pm-registers of=/sys/bus/pci/devices/0000:00:1f.0/config bs=1 seek=64 count=8 conv=notrunc 2> /dev/null; echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log )\nactive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "suspend and resume #3",
+    "ok": true,
+    "gating": true,
+    "detail": "wake: wakeup from \"mem\" using /dev/rtc0 at Fri Jan  1 22:06:14 2027\nwake-rc=0 slept=9 pm=lost\n[1]+  Done                       ( sleep 2; a=$(cat /sys/class/rtc/rtc0/since_epoch); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; b=$(cat /sys/class/rtc/rtc0/since_epoch); [ \"$(od -An -tx1 -j64 -N8 /sys/bus/pci/devices/0000:00:1f.0/config)\" = \"$(od -An -tx1 /run/closure-pm-registers)\" ] && pm=kept || pm=lost; dd if=/run/closure-pm-registers of=/sys/bus/pci/devices/0000:00:1f.0/config bs=1 seek=64 count=8 conv=notrunc 2> /dev/null; echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log )\nactive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "suspend and resume #4",
+    "ok": true,
+    "gating": true,
+    "detail": "wake: wakeup from \"mem\" using /dev/rtc0 at Fri Jan  1 22:06:44 2027\nwake-rc=0 slept=9 pm=lost\n[1]+  Done                       ( sleep 2; a=$(cat /sys/class/rtc/rtc0/since_epoch); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; b=$(cat /sys/class/rtc/rtc0/since_epoch); [ \"$(od -An -tx1 -j64 -N8 /sys/bus/pci/devices/0000:00:1f.0/config)\" = \"$(od -An -tx1 /run/closure-pm-registers)\" ] && pm=kept || pm=lost; dd if=/run/closure-pm-registers of=/sys/bus/pci/devices/0000:00:1f.0/config bs=1 seek=64 count=8 conv=notrunc 2> /dev/null; echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log )\nactive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "suspend and resume #5",
+    "ok": true,
+    "gating": true,
+    "detail": "wake: wakeup from \"mem\" using /dev/rtc0 at Fri Jan  1 22:07:14 2027\nwake-rc=0 slept=9 pm=lost\n[1]+  Done                       ( sleep 2; a=$(cat /sys/class/rtc/rtc0/since_epoch); rtcwake -m mem -s 8 > /tmp/wake.log 2>&1; rc=$?; b=$(cat /sys/class/rtc/rtc0/since_epoch); [ \"$(od -An -tx1 -j64 -N8 /sys/bus/pci/devices/0000:00:1f.0/config)\" = \"$(od -An -tx1 /run/closure-pm-registers)\" ] && pm=kept || pm=lost; dd if=/run/closure-pm-registers of=/sys/bus/pci/devices/0000:00:1f.0/config bs=1 seek=64 count=8 conv=notrunc 2> /dev/null; echo wake-rc=$rc slept=$((b-a)) pm=$pm >> /tmp/wake.log )\nactive\n\n"
+  },
+  {
+    "scenario": "faults",
+    "name": "firmware restores the power-management registers after resume",
+    "ok": false,
+    "gating": false,
+    "detail": "registers lost in cycles [1, 2, 3, 4, 5]; the harness wrote them back, as real firmware would"
+  },
+  {
+    "scenario": "faults",
+    "name": "clean shutdown after all faults",
+    "ok": true,
+    "gating": true,
+    "detail": "exit=0 after 4s (limit 120s)"
+  }
+]
