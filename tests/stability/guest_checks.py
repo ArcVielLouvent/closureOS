@@ -163,16 +163,34 @@ def oom() -> None:
     kernel_clean()
 
 
+def fill_disk(directory: Path) -> List[Path]:
+    """Take all free space by reserving it, which compression cannot shrink; a refused request is halved."""
+    files: List[Path] = []
+    size = shutil.disk_usage(directory).free
+    while size >= 1024 * 1024 and len(files) < 200:
+        files.append(directory / f"closure-fill.{len(files)}")
+        fd = os.open(files[-1], os.O_CREAT | os.O_WRONLY, 0o600)
+        try:
+            os.posix_fallocate(fd, 0, size)
+        except OSError:
+            size //= 2
+        finally:
+            os.close(fd)
+        size = min(size, shutil.disk_usage(directory).free)
+    return files
+
+
 def diskfull() -> None:
-    filler = Path("/var/tmp/closure-fill")
-    free = shutil.disk_usage("/var/tmp").free
-    run(f"fallocate -l {max(free - 4096, 1)} {filler}; dd if=/dev/zero of={filler}.tail bs=1M", 600)
+    files: List[Path] = []
     try:
-        check("filesystem is full", shutil.disk_usage("/var/tmp").free < 64 * 1024 * 1024)
+        files = fill_disk(Path("/var/tmp"))
+        free = shutil.disk_usage("/var/tmp").free
+        check("filesystem is full", free < 64 * 1024 * 1024, f"{free >> 20} MiB still free")
         check("Cardinal answers on a full disk", cardinal_alive())
     finally:
-        filler.unlink(missing_ok=True)
-        Path(f"{filler}.tail").unlink(missing_ok=True)
+        for path in files:
+            path.unlink(missing_ok=True)
+    os.sync()  # freed space is counted again after the next commit
     check("space recovered", shutil.disk_usage("/var/tmp").free > 1024 ** 3)
     check("writes work again", run("echo ok > /var/tmp/clx && cat /var/tmp/clx").stdout.strip() == "ok")
 
