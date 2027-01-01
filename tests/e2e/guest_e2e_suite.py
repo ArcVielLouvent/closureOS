@@ -2,7 +2,7 @@
 """
 Closure OS — In-Guest Full End-to-End Verification Suite (Arch Linux Minimal)
 Runs INSIDE the booted Closure OS QEMU virtual machine and validates every requirement:
-  1. Boot sequence, Plymouth PRTS-Crimson assets, Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2
+  1. Boot animation frames (on disk and in the initramfs), Arch Linux Minimal (`ID_LIKE=arch`), zram-generator, cgroups v2
   2. Authentication (SDDM PRTS-Crimson theme, native libpam valid/invalid auth, sddm-greeter active)
   3. Desktop UI & Zero-Terminal GUIs (labwc, Quickshell, swaybg, dunst, 4-Category Launcher,
      Polkit-GNOME, 7-Tab Control Hub, GTK3 SSD Installer, Blueman/Pavucontrol/wlr-randr/Brightnessctl/NM-GUI)
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -86,12 +87,20 @@ def query_mcp_unix(payload: Dict[str, Any], timeout: float = 30.0) -> Dict[str, 
         return json.loads(buf.decode("utf-8"))
 
 
+def boot_theme_frames(ply_dir: Path) -> List[str]:
+    """The animation frames the boot script plays; raises when the theme does not carry every one of them."""
+    script = ply_dir / "prts-crimson.script"
+    assert script.exists(), f"Missing boot script: {script}"
+    count = re.search(r"^frame_count = (\d+);", script.read_text(encoding="utf-8"), re.M)
+    assert count and int(count[1]) > 0, "The boot script does not say how many frames it plays"
+    frames = [f"frame-{n}.png" for n in range(1, int(count[1]) + 1)]
+    missing = [name for name in [*frames, "bullet.png"] if not (ply_dir / name).exists()]
+    assert not missing, f"Missing boot animation frames ({len(missing)}): {missing[:8]}"
+    return frames
+
+
 def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
-    ply_dir = Path("/usr/share/plymouth/themes/prts-crimson")
-    stages = ["init-slash.png", "init-ticks.png", "emblem.png", "progress-fill.png", "blade-a-0.png", "blade-b-0.png"]
-    missing = [s for s in stages if not (ply_dir / s).exists()]
-    assert not missing, f"Missing Plymouth boot sprites: {missing}"
-    assert (ply_dir / "prts-crimson.script").exists()
+    frames = boot_theme_frames(Path("/usr/share/plymouth/themes/prts-crimson"))
     assert "Theme=prts-crimson" in Path("/etc/plymouth/plymouthd.conf").read_text()
     # the splash runs from the initramfs, so the theme has to be inside it, not only on the system image
     medium = Path("/run/archiso/bootmnt")
@@ -104,7 +113,8 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
     assert images, "no initramfs found on the boot medium"
     for image in images:
         listing = run_cmd(["lsinitcpio", str(image)], timeout=240).stdout
-        assert "themes/prts-crimson/prts-crimson.script" in listing, f"{image.name} has no Closure splash theme"
+        for name in ("prts-crimson.script", frames[0], frames[-1]):
+            assert f"themes/prts-crimson/{name}" in listing, f"{image.name} lacks the splash file {name}"
         assert "plymouth/script.so" in listing, f"{image.name} cannot run script themes"
     assert Path("/etc/systemd/zram-generator.conf").exists()
     assert Path("/usr/libexec/closure-os/firstboot-init.sh").exists()
@@ -117,7 +127,7 @@ def test_01_boot_and_plymouth_6_stages() -> Dict[str, Any]:
 
     groups_out = run_cmd(["id", "-nG", "closure"]).stdout
     assert "wheel" in groups_out and "sshusers" in groups_out, f"Missing groups on closure: {groups_out}"
-    return {"stages_verified": len(stages), "initramfs_checked": [i.name for i in images], "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
+    return {"frames_verified": len(frames), "initramfs_checked": [i.name for i in images], "arch_base": True, "cgroup_v2": True, "kernel": os.uname().release}
 
 
 def test_02_stage7_authentication() -> Dict[str, Any]:
