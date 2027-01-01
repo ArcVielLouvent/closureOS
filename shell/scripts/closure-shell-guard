@@ -13,6 +13,11 @@ if [ -z "${CLOSURE_REDUCED_MOTION:-}" ]; then
     done
     export CLOSURE_REDUCED_MOTION
 fi
+# Qt takes a window for hidden when a frame arrives later than 100 ms, then repaints all of it. A compositor
+# drawing with the processor is often slower than that, so the repaints never stop (measured on such a
+# machine: 112 % of one core with the desktop idle, 5 % with this). A window that really is hidden gets no
+# frames, so it draws nothing however long the wait.
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT="${QT_WAYLAND_FRAME_CALLBACK_TIMEOUT:-10000}"
 MAX="${CLOSURE_GUARD_MAX:-3}"
 WINDOW="${CLOSURE_GUARD_WINDOW:-30}"
 RUN="${XDG_RUNTIME_DIR:-/tmp}/closure"

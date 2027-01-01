@@ -88,6 +88,27 @@ class TestShellGuard(unittest.TestCase):
         self.assertEqual(self.animations_off_for("i915"), "0")
         self.assertEqual(self.animations_off_for("amdgpu", preset="1"), "1")
 
+    def shell_environment(self, preset: str = "") -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": tmp, "CLOSURE_SHELL_CMD": str(Path(tmp) / "shell")}
+            if preset:
+                env["QT_WAYLAND_FRAME_CALLBACK_TIMEOUT"] = preset
+            Path(tmp, "shell").write_text(f'#!/bin/sh\nprintf %s "$QT_WAYLAND_FRAME_CALLBACK_TIMEOUT" > "{tmp}/value"\n')
+            Path(tmp, "shell").chmod(0o755)
+            subprocess.run(["sh", str(GUARD)], env=env, timeout=20, check=True)
+            return Path(tmp, "value").read_text()
+
+    def test_a_slow_compositor_does_not_make_the_shell_repaint_forever(self) -> None:
+        # Qt treats a window as hidden when a frame takes over 100 ms, then repaints all of it when the frame
+        # arrives: on a machine drawing with the processor that never ends
+        self.assertEqual(self.shell_environment(), "10000")
+        self.assertEqual(self.shell_environment(preset="250"), "250")
+
+    def test_programs_started_from_the_desktop_do_not_inherit_the_shell_settings(self) -> None:
+        apps = (GUARD.parent.parent / "Apps.qml").read_text()
+        for name in ("MALLOC_ARENA_MAX", "MALLOC_MMAP_THRESHOLD_", "QT_WAYLAND_FRAME_CALLBACK_TIMEOUT"):
+            self.assertIn(f'"-u", "{name}"', apps)
+
 
 if __name__ == "__main__":
     unittest.main()

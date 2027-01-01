@@ -39,9 +39,10 @@ Singleton {
         return null;
     }
 
-    // the shell runs with its own allocator settings (closure-shell-guard); programs must not inherit them
+    // the shell runs with its own allocator and repaint settings (closure-shell-guard); programs must not inherit them
     function run(command, directory) {
-        var context = { command: ["env", "-u", "MALLOC_ARENA_MAX", "-u", "MALLOC_MMAP_THRESHOLD_"].concat(command) };
+        var context = { command: ["env", "-u", "MALLOC_ARENA_MAX", "-u", "MALLOC_MMAP_THRESHOLD_",
+                                  "-u", "QT_WAYLAND_FRAME_CALLBACK_TIMEOUT"].concat(command) };
         if (directory)
             context.workingDirectory = directory;
         Quickshell.execDetached(context);
